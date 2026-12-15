@@ -9,13 +9,21 @@ extension CleanupGate {
     /// between two options: an apology is content ("I'm sorry, I can't make
     /// it", "Sorry, I'm late", "really sorry about the delay" — field
     /// 2026-10-07, the model deleted "I'm sorry" and the gate let it).
-    static func isCue(_ i: Int, _ tokens: [String]) -> Bool {
+    static func isCue(_ i: Int, _ tokens: [String], pauses: [Int: Character] = [:]) -> Bool {
         guard markers.contains(tokens[i]), i < tokens.count - 1 else { return false }
         // "I mean it…" opening a sentence corrects nothing: content.
-        if tokens[i] == "mean" { return i >= 2 && tokens[i - 1] == "i" }
-        // "let's wait", "wait for me", "no way": the word itself, said (#31 review).
-        if tokens[i] == "wait" { return !(i > 0 && waitLeads.contains(tokens[i - 1])) && !waitObjects.contains(tokens[i + 1]) }
-        if tokens[i] == "no" { return !noObjects.contains(tokens[i + 1]) }
+        // Nor after openers alone ("Okay, so, I mean it"): nothing to correct.
+        if tokens[i] == "mean" {
+            return i >= 2 && tokens[i - 1] == "i" && tokens[..<(i - 1)].contains { !openers.contains($0) && !fillers.contains($0) }
+        }
+        // "let's wait", "wait for me", "no way": the word itself, said (#31
+        // review). A pause after it ("no, one pill") ends that reading: the
+        // next word is the new option, not its object (#31 review, round 2).
+        let paused = pauses[i] != nil
+        if tokens[i] == "wait" {
+            return !(i > 0 && waitLeads.contains(tokens[i - 1])) && (paused || !waitObjects.contains(tokens[i + 1]))
+        }
+        if tokens[i] == "no" { return paused || !noObjects.contains(tokens[i + 1]) }
         guard tokens[i] == "sorry" else { return true }
         return i > 0 && !apologyLeads.contains(tokens[i - 1]) && !apologyObjects.contains(tokens[i + 1])
     }
@@ -40,62 +48,87 @@ extension CleanupGate {
     ]
 
     /// A span opening the input with "no", or a marker-free span opening it
-    /// with a marker word used literally ("Wait for me", "I mean it").
-    /// Openers and restarts never license either: nothing in the chunk comes
-    /// before it to correct. A span with a real marker is a correction whose
-    /// tied alignment can start at 0 ("We'll wait for you, no, we'll leave").
-    static func leadsWithLiteral(_ span: Range<Int>, _ tokens: [String]) -> Bool {
-        guard span.lowerBound == 0 else { return false }
-        if tokens[0] == "no" { return true }
-        guard !span.contains(where: { isCue($0, tokens) }) else { return false }
-        return span.prefix(2).contains { markers.contains(tokens[$0]) }
+    /// with a marker word used literally ("Wait for me", "I mean it") —
+    /// after any openers and fillers ("Well, no, …", "Um, so, wait for me",
+    /// #31 review round 2). Openers and restarts never license either:
+    /// nothing in the chunk comes before it to correct. A span with a real
+    /// marker is a correction whose tied alignment can start at 0 ("We'll
+    /// wait for you, no, we'll leave").
+    static func leadsWithLiteral(_ span: Range<Int>, _ tokens: [String], pauses: [Int: Character]) -> Bool {
+        guard span.lowerBound == 0,
+              let head = span.first(where: { !openers.contains(tokens[$0]) && !fillers.contains(tokens[$0]) }) else { return false }
+        if tokens[head] == "no" { return true }
+        guard !span.contains(where: { isCue($0, tokens, pauses: pauses) }) else { return false }
+        return (head..<min(head + 2, span.upperBound)).contains { markers.contains(tokens[$0]) }
     }
 
     /// A restart deletion reaching the end may only lose words kept
     /// elsewhere: a window slid over an LCS tie always "re-speaks" its first
     /// word, and "seven pm. Sorry, five pm." → "seven pm." lost the new
     /// option (field 2026-10-06). Markers and fillers do not count.
-    static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String]) -> Bool {
+    static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String], pauses: [Int: Character]) -> Bool {
         guard raw.contains(input.count - 1) else { return false }
-        if raw.contains(where: { isCue($0, input) }) {
-            return dropsNewOption(raw, input: input, output: output, cue: { isCue($0, input) }, incidental: { fillers.contains(input[$0]) })
+        let cue = { (i: Int) in isCue(i, input, pauses: pauses) }
+        if raw.contains(where: cue) {
+            return dropsNewOption(raw, input: input, cue: cue, skip: { fillers.contains(input[$0]) }, pauses: pauses)
         }
         let kept = Set(output)
-        return raw.contains { !kept.contains(input[$0]) && !isCue($0, input) && !fillers.contains(input[$0]) }
+        return raw.contains { !kept.contains(input[$0]) && !cue($0) && !fillers.contains(input[$0]) }
     }
 
-    /// A span keeps a correction's wrong option when it drops content said
-    /// after its last marker (the new option), or is only the marker,
-    /// between two options. Judged on the deleted tokens themselves: the
-    /// same word kept elsewhere in the output is a different occurrence
-    /// ("…no, to Paris. I was just in Paris.", #31 review). An aside
-    /// (", I mean,") is a filler, not a marker; "okay"/"actually" alone are
-    /// not judged.
-    static func keepsWrongOption(_ span: Range<Int>, input: [String], output: [String], asides: Set<Int>) -> Bool {
-        let cue = { (i: Int) in isCue(i, input) && !asides.contains(i) }
+    /// A span keeps a correction's wrong option when it drops the new
+    /// option (words said after its last marker), or is only the marker,
+    /// between two options. An aside (", I mean,") is a filler, not a
+    /// marker; "okay"/"actually" alone are not judged.
+    static func keepsWrongOption(_ span: Range<Int>, input: [String], asides: Set<Int>, pauses: [Int: Character]) -> Bool {
+        let cue = { (i: Int) in isCue(i, input, pauses: pauses) && !asides.contains(i) }
         // A span reaching the end is the truncation rule's, as it always was.
         guard span.upperBound < input.count, span.contains(where: cue) else { return false }
-        let incidental = { (i: Int) in cue(i) || fillers.contains(input[i]) || asides.contains(i) || functionWords.contains(input[i]) }
-        if dropsNewOption(span, input: input, output: output, cue: cue, incidental: incidental) { return true }
-        return span.lowerBound > 0 && span.allSatisfy(incidental)
+        // Openers and markers alone at the start are the opener rule's ("okay so").
+        if span.lowerBound == 0, span.allSatisfy({ openers.contains(input[$0]) || cue($0) }) { return false }
+        let skip = { (i: Int) in fillers.contains(input[i]) || asides.contains(i) }
+        if dropsNewOption(span, input: input, cue: cue, skip: skip, pauses: pauses) { return true }
+        // Only the marker deleted: both options stay. A preposition deleted
+        // with it is the old option ("in, no, on the car" → "on the car").
+        let phrase = { (i: Int) in input[i] == "that" && i > 0 && input[i - 1] == "scratch" }
+        return span.lowerBound > 0 && span.allSatisfy({ cue($0) || skip($0) || phrase($0) })
             && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
     }
 
-    /// Whether a span holding a marker deleted the correction's new option
-    /// (content after its last marker). With the old option KEPT (nothing
-    /// but markers and incidentals before the first marker), deleting the
-    /// new one is wrong however often its words appear elsewhere ("…no, to
-    /// Paris. I was just in Paris.", #31 review). With the old option deleted
-    /// too, the words after the marker may be the re-spoken frame ("Bob.
-    /// Wait, no, send it to Alice"): wrong only if the output nowhere keeps them.
-    static func dropsNewOption(_ span: Range<Int>, input: [String], output: [String],
-                               cue: @escaping (Int) -> Bool, incidental: @escaping (Int) -> Bool) -> Bool {
-        guard let first = span.first(where: cue), let last = span.last(where: cue) else { return false }
-        func content(_ i: Int) -> Bool { !cue(i) && !incidental(i) && !functionWords.contains(input[i]) }
-        let newOption = span.filter { $0 > last && content($0) }
-        guard !newOption.isEmpty else { return false }
-        if !span.contains(where: { $0 < first && content($0) }) { return true }
-        let kept = Set(output)
-        return newOption.contains { !kept.contains(input[$0]) }
+    /// Whether a deletion holding a marker took the correction's new option
+    /// (the words said after its last marker). The alignment can place an
+    /// equal deletion anywhere along a run of repeated words ("…in the car,
+    /// no, on the car" deletes "no on the car" or "the car no on"), so every
+    /// placement is read. Judged on the deleted words, never on the same
+    /// word kept elsewhere ("…no, to Paris. I was just in Paris."), and a
+    /// preposition or "one" counts as the new option ("no, on the car", "no,
+    /// one pill"; #31 review rounds 1 and 2).
+    static func dropsNewOption(_ span: Range<Int>, input: [String], cue: @escaping (Int) -> Bool,
+                               skip: @escaping (Int) -> Bool, pauses: [Int: Character]) -> Bool {
+        let content = { (i: Int) in !cue(i) && !skip(i) }
+        var windows = [span]
+        var left = span, right = span
+        while left.lowerBound > 0, input[left.lowerBound - 1] == input[left.upperBound - 1] {
+            left = (left.lowerBound - 1)..<(left.upperBound - 1); windows.append(left)
+        }
+        while right.upperBound < input.count, input[right.lowerBound] == input[right.upperBound] {
+            right = (right.lowerBound + 1)..<(right.upperBound + 1); windows.append(right)
+        }
+        // Resolved when some placement ends at its last marker.
+        let tail = { (window: Range<Int>) in window.last(where: cue).map { last in window.contains { $0 > last && content($0) } } }
+        if windows.contains(where: { tail($0) == false }) { return false }
+        // The old option kept in some placement, the new one deleted.
+        let keepsOld = { (window: Range<Int>) in window.first(where: cue).map { first in !window.contains { $0 < first && content($0) } } }
+        if windows.contains(where: { tail($0) == true && keepsOld($0) == true }) { return true }
+        // Both deleted in every placement: the tail may only re-speak the old
+        // option's sentence ("Bob. Wait, no, send it to Alice") or repeat
+        // what the same sentence keeps after the span ("on 5:00 PM, at 5:00 PM").
+        let stop = { (i: Int) in pauses[i].map { ".!?".contains($0) } ?? false }
+        let opens = (0..<span.lowerBound).last(where: stop).map { $0 + 1 } ?? 0
+        guard let last = span.last(where: cue) else { return false }
+        // The sentence the new option was said in; it may end inside the span.
+        let closes = max(span.upperBound, (last..<input.count).first(where: stop).map { $0 + 1 } ?? input.count)
+        let said = Set(input[opens..<span.lowerBound]).union(input[span.upperBound..<closes])
+        return span.contains { $0 > last && content($0) && !functionWords.contains(input[$0]) && !said.contains(input[$0]) }
     }
 }

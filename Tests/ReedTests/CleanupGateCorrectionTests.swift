@@ -61,6 +61,39 @@ final class CleanupGateCorrectionTests: XCTestCase {
         }
     }
 
+    /// Review round 2: an opener or filler before the literal word does not
+    /// turn it into one ("Well, no, …" answers; "so, wait for me" asks).
+    func testALiteralMarkerAfterAnOpenerIsStillContent() {
+        for repair in [false, true] {
+            XCTAssertEqual(verdict("Well, no, I don't think that's right.", "I don't think that's right.", repair: repair),
+                           .unlicensedDeletion)
+            XCTAssertEqual(verdict("Um, so, wait for me at the door.", "For me at the door.", repair: repair),
+                           .unlicensedDeletion)
+        }
+        XCTAssertNotNil(verdict("Okay, so, I mean it this time.", "It this time.", repair: true))
+        // The opener alone may still go.
+        XCTAssertNil(verdict("Well, no, I don't think that's right.", "No, I don't think that's right.", repair: false))
+    }
+
+    /// Review round 2: a new option that is only a preposition, or "one"
+    /// after a paused "no,", is still the new option.
+    func testANewOptionOfFunctionWordsOrOneIsStillTheNewOption() {
+        for repair in [false, true] {
+            XCTAssertEqual(verdict("Put it in the car, no, on the car today.", "Put it in the car today.", repair: repair),
+                           .wrongOption)
+            XCTAssertEqual(verdict("Take two pills, no, one pill before bed.", "Take two pills before bed.", repair: repair),
+                           .wrongOption)
+        }
+        XCTAssertNil(verdict("Put it in the car, no, on the car today.", "Put it on the car today.", repair: false))
+        XCTAssertNil(verdict("Put it in, no, on the car.", "Put it on the car.", repair: false))
+        // Both options deleted: the next sentence's "Paris" is not the new option.
+        XCTAssertEqual(verdict("Go to London, no, to Paris. I was just in Paris.", "Go. I was just in Paris.", repair: true),
+                       .wrongOption)
+        XCTAssertNil(verdict("Take two pills, no, one pill before bed.", "Take one pill before bed.", repair: false))
+        // "no one" without the pause is the pronoun: no marker licenses deleting it.
+        XCTAssertEqual(verdict("There was no one at the door.", "There was at the door.", repair: false), .unlicensedDeletion)
+    }
+
     // MARK: - Correct resolutions still pass
 
     /// Review round 1: "wait" governed by the word before it is the
@@ -90,7 +123,10 @@ final class CleanupGateCorrectionTests: XCTestCase {
             // tie must not read as the new option deleted.
             ("Meet at the office, no, at the cafe.", "Meet at the cafe."),
             ("Send Bob the file, no, send Alice the file.", "Send Alice the file."),
-            ("Call me at seven, sorry, at eight tonight.", "Call me at eight tonight.")
+            ("Call me at seven, sorry, at eight tonight.", "Call me at eight tonight."),
+            // A repeat at the end: the alignment deletes the second saying,
+            // an equal placement deletes the first.
+            ("Meet at noon, sorry, at noon.", "Meet at noon.")
         ]
         for (input, output) in fixes {
             XCTAssertNil(verdict(input, output, repair: false), "\(input) → \(output)")

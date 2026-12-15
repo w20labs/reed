@@ -40,7 +40,23 @@ claims come from:
 | converted model identity, "converted to Core ML", conversion-script link | `https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml` model card | `7dd20fe6b1797d35f5e3307e8b1732d9a178edfe` |
 | the card's conflicting licence statements (`cc-by-4.0` in metadata, "Apache 2.0" in prose) | same | same |
 | base model identity and "GOVERNING TERMS: … CC-BY-4.0" | `https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3` model card | `541d1f99c6b0c3cd0b11a95167540bb8edefd82b` |
+| Ultra conversion identity, `cc-by-4.0` metadata, "License CC-BY-4.0, as the upstream checkpoint.", recipe link | `https://huggingface.co/FluidInference/parakeet-ultra-coreml` model card | `95eaa59a39d4394f047a4dc5cce480388a60d1b6` |
+| Ultra post-training identity, base on `nvidia/parakeet-tdt-0.6b-v3`, "License is CC-BY-4.0, same as the original." | `https://huggingface.co/moondream/parakeet-ultra` model card | `73175eb7aeb0d82f1e2a6b53b3aabc10a90bcd0b` |
 
 The recorded CoreML revision is **evidence of what was observed**, not a pin:
 Reed's downloader requests `main` and does not select a revision, so a later
 install can receive different bytes. The attribution says so explicitly.
+
+## FluidAudio's text-processing binary
+
+FluidAudio (at the v0.18.7 pin) links `NemoTextProcessing`, a prebuilt xcframework of
+`https://github.com/FluidInference/text-processing-rs` v0.3.4 (SwiftPM
+`binaryTarget` checksum `fdfebc5ce0938624435aa217d5425394f0b946cc0dd47bd01b66917e671be851`).
+Its notice is FluidAudio's own `ThirdPartyLicenses/NemoTextProcessing-LICENSE.md`
+at the FluidAudio pin, packaged from the checkout: Apache-2.0, with NVIDIA NeMo
+Text Processing (Apache-2.0) and rustfst / flate2 (MIT OR Apache-2.0) linked in.
+
+FluidAudio (from v0.18) also declares `LuxTtsG2pResources`, a resource bundle of
+GPL-3.0-or-later pronunciation data used only by its LuxTTS text-to-speech.
+Reed never calls it, and `build-app.sh` refuses to package that bundle; its
+notice is therefore not shipped.

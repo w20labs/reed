@@ -47,6 +47,9 @@ struct ReedApp: App {
                     if ModelStore.isSpeechModelInstalled, !ModelDownloadController.shared.isDownloading {
                         try? await ParakeetClient.shared.prepare()
                     }
+                    // An install still on v3 moves to Ultra in the
+                    // background; v3 serves until Ultra is swapped in.
+                    SpeechModelUpgrade.runIfNeeded()
                     // Existing installs carry ~600 MB of WhisperKit
                     // models nothing uses now — retired once, after
                     // Parakeet has proven to load, and logged.

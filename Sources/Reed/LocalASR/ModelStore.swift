@@ -1,19 +1,19 @@
 import Foundation
 
-/// On-device model storage: the speech model (Parakeet v3, P15) is the one
-/// model dictation runs on. FluidAudio owns its files
+/// On-device model storage: the speech model (Parakeet Ultra since
+/// 2026-12-14; v3 before it, P15) is the one model dictation runs on. FluidAudio owns its files
 /// (`ParakeetClient.modelDirectory`); this store adds the "proven to load
 /// once" record onboarding gates on, the product-facing name and size, and
 /// a test seam. The only other thing here is the one-time removal of the
 /// WhisperKit files earlier installs left behind — the engine itself left
 /// the repository on 2026-09-06.
 enum ModelStore {
-    // MARK: The speech model (Parakeet v3 — P15, DECIDED 2026-09-02)
+    // MARK: The speech model (one model, P15; Parakeet Ultra since 2026-12-14)
 
     enum SpeechModel {
-        static let name = "Parakeet v3"
-        /// Measured on disk for the int8 v3 bundle (2026-09-02).
-        static let sizeMB = 461
+        static let name = "Parakeet Ultra"
+        /// Measured on disk for the int8 Ultra bundle (2026-12-14).
+        static let sizeMB = 617
         static let detail = "Names, jargon and accents, on the Neural Engine. The recognizer behind every dictation."
     }
 
@@ -41,6 +41,27 @@ enum ModelStore {
 
     static func markSpeechModelLoaded(variant: String) {
         UserDefaults.standard.set(true, forKey: speechLoadedKey(variant))
+    }
+
+    static func wasProvenToLoad(variant: String) -> Bool {
+        UserDefaults.standard.bool(forKey: speechLoadedKey(variant))
+    }
+
+    /// The previous default's files, once the current default is proven
+    /// and running (`SpeechModelUpgrade`). Only that one FluidAudio folder,
+    /// and never while the flag pins it. Returns whether it is gone.
+    @discardableResult
+    static func removeLegacySpeechModel(directory: URL = ParakeetClient.modelDirectory(for: ParakeetFlag.legacyVariant),
+                                        defaults: UserDefaults = .standard) -> Bool {
+        guard ParakeetFlag.pinned != ParakeetFlag.legacyVariant else { return false }
+        if FileManager.default.fileExists(atPath: directory.path) {
+            do { try FileManager.default.removeItem(at: directory) } catch {
+                Log(category: "modelstore").error("could not remove \(directory.lastPathComponent): \(error.localizedDescription) — will retry next launch")
+                return false
+            }
+        }
+        defaults.removeObject(forKey: speechLoadedKey(ParakeetFlag.legacyVariant))
+        return true
     }
 
     // MARK: Retiring the WhisperKit files (P15 migration)

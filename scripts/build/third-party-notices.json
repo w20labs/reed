@@ -14,7 +14,7 @@
     "`selection` below is the product set those digests were reviewed against —",
     "a record for the next reviewer, not itself the enforcement."
   ],
-  "pin_digest": "0fefb7e778473ba7330cf7d86bda469641b505c3ddd021dfcaeae43934464b1a",
+  "pin_digest": "21a4d6e9bbeeef6e1be258ca26c5c21e5191d701ecc0290a86a0b58d1dd32c52",
   "components": [
     {
       "id": "keyboardshortcuts",
@@ -92,8 +92,8 @@
     },
     {
       "id": "fluidaudio",
-      "pin": "19600a485baa4998812e4654b70d2bab8f2c9949",
-      "selected": "product FluidAudio -> targets FluidAudio + FastClusterWrapper + MachTaskSelfWrapper",
+      "pin": "a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb",
+      "selected": "product FluidAudio -> targets FluidAudio + FastClusterWrapper + MachTaskSelfWrapper + NemoTextProcessing (binary) + LuxTtsG2pResources (bundle not packaged, see excluded)",
       "notices": [
         {
           "source": "checkout:FluidAudio/LICENSE",
@@ -125,6 +125,18 @@
             "Version 2.0"
           ],
           "sha256": "08e57fdb5187c816e937916f1e176aadb400ca76f4b3b493d69730ec8f10dd80"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md",
+          "dest": "FluidAudio-NemoTextProcessing-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "text-processing-rs",
+            "Apache License, Version 2.0",
+            "NVIDIA NeMo Text Processing",
+            "rustfst"
+          ],
+          "sha256": "300a31d86c7c5d809f0adc00ef7d35259226acc7e412b9767cd3029a3395c50e"
         }
       ]
     },
@@ -138,6 +150,8 @@
           "dest": "Parakeet-speech-model-attribution.txt",
           "kind": "cumulative",
           "must_contain": [
+            "parakeet-ultra-coreml",
+            "moondream/parakeet-ultra",
             "parakeet-tdt-0.6b-v3-coreml",
             "nvidia/parakeet-tdt-0.6b-v3",
             "CC-BY-4.0",
@@ -145,7 +159,7 @@
             "converted to Core ML",
             "does not pin a revision"
           ],
-          "sha256": "270b8750378e823a9a59c1199b2a124d4d9a1cf412d870ff429385c2d4a0eed9"
+          "sha256": "fa5c4289b2e732683d5b3abf0aea5b1470e4cccddc81f4d14ee1cecfd7f419bf"
         }
       ]
     }
@@ -162,6 +176,10 @@
     {
       "id": "fluidaudiocli",
       "why": "FluidAudio's executable product is not linked by Reed"
+    },
+    {
+      "id": "fluidaudio-luxtts-g2p-resources",
+      "why": "FluidAudio_LuxTtsG2pResources.bundle holds GPL-3.0-or-later LuxTTS pronunciation data used only by FluidAudio's text-to-speech, which Reed never calls; build-app.sh refuses to package it (FluidAudio's own notice: apps that don't use LuxTTS can leave it out)"
     }
   ],
   "selection": [

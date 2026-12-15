@@ -144,8 +144,19 @@ fi
 # CFBundleDevelopmentRegion by default), which macOS 26+ otherwise refuses
 # to load via Bundle.init(url:).
 shopt -s nullglob
+# FluidAudio's LuxTTS pronunciation data is GPL-3.0-or-later and serves only
+# its text-to-speech, which Reed never calls; FluidAudio's own notice says apps
+# that don't use LuxTTS can leave it out. It must never ship (2026-12-14).
+EXCLUDED_BUNDLES=("FluidAudio_LuxTtsG2pResources.bundle")
 for bundle in "$BIN_PATH"/*.bundle; do
+    [[ " ${EXCLUDED_BUNDLES[*]} " == *" $(basename "$bundle") "* ]] && continue
     cp -R "$bundle" "$BUNDLE/Contents/Resources/"
+done
+for excluded in "${EXCLUDED_BUNDLES[@]}"; do
+    if [[ -e "$BUNDLE/Contents/Resources/$excluded" ]]; then
+        echo "ERROR: $excluded must not ship (GPL data, unused by Reed)" >&2
+        exit 1
+    fi
 done
 for b in "$BUNDLE/Contents/Resources/"*.bundle; do
     [[ -d "$b" ]] || continue

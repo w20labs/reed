@@ -110,7 +110,7 @@ struct CleanupStep: View {
         }
         // Qwen's download starts here, where the user can see it and change
         // the model, never silently at first launch (P19).
-        if enabled, model.choice == .qwen { model.choose(.qwen) }
+        model.sync()
     }
 
     // MARK: - The switch (the same control as Settings → Cleanup)
@@ -125,7 +125,6 @@ struct CleanupStep: View {
                     // Apple Intelligence can't run, so the switch stays a
                     // switch on every macOS.
                     LocalCleanup.setTier(newValue ? .ai : .off)
-                    if model.choice == .qwen { model.choose(.qwen, load: newValue) }
                 }
             VStack(alignment: .leading, spacing: 2) {
                 Text("Clean up what I say")

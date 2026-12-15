@@ -144,15 +144,17 @@ extension SettingsView {
                         subtitle: "Nothing leaves it - not your voice, not your text.") { EmptyView() }
             }
             // No telemetry since 2026-09-26: no analytics and no crash
-            // reports, so there is nothing to switch on or off. The two
-            // connections that remain are named rather than hidden.
+            // reports, so there is nothing to switch on or off. The
+            // connections that remain are named rather than hidden; the Qwen
+            // download joined them with P19 (PR #33 review). The network
+            // gate's allowlist (GateURLProtocol) is the authority for this row.
             CardGroup(
                 label: "Connections",
                 footer: markdownText(ReedLinks.connectionsFooter)
             ) {
                 PaneRow(icon: "hand.raised",
-                        title: "Two connections, nothing else.",
-                        subtitle: "Downloading the speech model and checking for updates. Like any web request, they carry your IP address; the update check also names the app version.") { EmptyView() }
+                        title: "Three connections, nothing else.",
+                        subtitle: "Downloading the speech model, downloading Qwen if it's your cleanup model, and checking for updates. Like any web request, they carry your IP address; the update check also names the app version.") { EmptyView() }
             }
         }
     }

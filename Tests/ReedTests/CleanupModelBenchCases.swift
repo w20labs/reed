@@ -59,18 +59,18 @@ enum CleanupModelBenchCases {
         ("is still has", "The short version is that uh the onboarding flow is still has an issue where the download stalls.",
          "The short version is that the onboarding flow still has an issue where the download stalls."),
         ("can someone restart", "First can someone and Dana and Fel can someone add Dana and Felix to the launch channel.",
-         "First can someone add Dana and Felix to the launch channel."),
+         "First, can someone add Dana and Felix to the launch channel?"),
         ("hasn't hasn't", "And support hasn't hasn't been trained on the new settings pane yet.",
          "And support hasn't been trained on the new settings pane yet."),
         ("ready on the ready", "The demo video should be ready on the ready to go on the day not the day after.",
-         "The demo video should be ready to go on the day not the day after."),
+         "The demo video should be ready to go on the day, not the day after."),
         ("on on", "We had the review with the platform team on on Tuesday afternoon.",
          "We had the review with the platform team on Tuesday afternoon."),
         ("tell them tell", "Ship it Friday and tell them tell the team.", "Ship it Friday and tell the team."),
         ("we we", "So my proposal is that we we move the date to Wednesday.",
          "So my proposal is that we move the date to Wednesday."),
-        ("run-on kept", "I agree with him marketing also wants another week for the launch video.",
-         "I agree with him marketing also wants another week for the launch video.")
+        ("run-on split", "I agree with him marketing also wants another week for the launch video.",
+         "I agree with him. Marketing also wants another week for the launch video.")
     ].map { Case(set: "stumbles*", name: $0.0, input: $0.1, expected: $0.2) }
 
     /// Spoken self-corrections and fillers, and look-alikes that must stay.

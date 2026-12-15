@@ -74,9 +74,9 @@ struct CleanupRow: View {
                     .toggleStyle(.checkbox)
                     .labelsHidden()
                     .onChange(of: enabled) { _, newValue in
+                        // Qwen holds ~3 GB only while cleanup is on (P19);
+                        // setTier frees or loads it.
                         LocalCleanup.setTier(newValue ? .ai : .off)
-                        // Qwen holds ~3 GB only while cleanup is on (P19).
-                        if model.choice == .qwen { model.choose(.qwen, load: newValue) }
                     }
             }
             aiNote

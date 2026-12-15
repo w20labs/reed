@@ -8,8 +8,11 @@ enum LocalCleanup {
         LocalCleanupTier(rawValue: UserDefaults.standard.string(forKey: tierKey) ?? "") ?? .basic
     }
 
+    /// Every writer of the tier comes through here (Settings, onboarding,
+    /// the debug menu), so Qwen's memory follows it from one place.
     static func setTier(_ tier: LocalCleanupTier) {
         UserDefaults.standard.set(tier.rawValue, forKey: tierKey)
+        Task { @MainActor in CleanupModelStatus.shared.sync() }
     }
 
     /// Which stage actually produced the output. Returned by `applyWithPath`

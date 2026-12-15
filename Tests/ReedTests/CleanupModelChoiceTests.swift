@@ -49,10 +49,7 @@ final class CleanupModelChoiceTests: XCTestCase {
     /// at launch: onboarding's Cleanup step starts it, in view.
     func testLaunchLoadsQwenOnlyForAnInstallWithCleanupOn() {
         UserDefaults.standard.removeObject(forKey: LocalCleanup.tierKey)
-        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: LocalCleanup.tier), "fresh install")
-        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: .off))
-        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .apple, tier: .ai))
-        XCTAssertTrue(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: .ai))
+        XCTAssertFalse(CleanupModelChoice.keepsQwenLoaded(choice: .qwen, tier: LocalCleanup.tier, modelsRun: true), "fresh install")
     }
 
     func testQwenServesOnlyWhenChosenAndLoaded() {

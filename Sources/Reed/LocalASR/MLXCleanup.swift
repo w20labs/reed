@@ -1,27 +1,53 @@
 import Foundation
-import MLX
-import MLXLLM
-import MLXLMCommon
-import Tokenizers
 import os
+
+/// Turns one chunk into a cleanup proposal. `MLXGenerator` is Qwen; a test
+/// supplies its own, so the lifecycle below runs without a 3 GB model.
+protocol CleanupGenerator: Sendable {
+    func generate(instructions: String, user: String, budget: Int) async throws -> String
+}
 
 /// Qwen3.5-4B (4-bit MLX) as the cleanup model. Same prompts, same chunks,
 /// same gate as Apple's model: only the call that turns a chunk into a
 /// proposal changes. Until the model is downloaded and loaded the caller
 /// gets nil and uses Apple's model, so a dictation never waits on the
 /// 2.9 GB first download.
+///
+/// Whether it is in memory follows one rule, `CleanupModelChoice.keepsQwenLoaded`,
+/// applied by `reconcile()` whenever the choice or the cleanup setting
+/// changes and at launch. A dictation never starts a load (PR #33 review: a
+/// failed load was retried, download and all, on every dictation).
 actor MLXCleanup {
-    static let shared = MLXCleanup()
+    static let shared = MLXCleanup(directory: MLXCleanup.directory, seams: .live)
 
     static let repo = "mlx-community/Qwen3.5-4B-4bit"
     /// The snapshot the bench measured. Pinned: a moved `main` must not
     /// change what cleans a dictation.
     static let revision = "0e7ffd5c629ef7719d4cbc04069232580bfa9d9c"
-    /// Every file the loader reads, with its size at `revision` — a
-    /// truncated download is caught before it is loaded.
-    static let files: [(name: String, bytes: Int)] = [
-        ("config.json", 3366), ("model.safetensors.index.json", 101_944), ("tokenizer.json", 19_989_343),
-        ("tokenizer_config.json", 1139), ("chat_template.jinja", 7756), ("model.safetensors", 3_034_300_695)
+    /// Every file the loader reads: its size and SHA-256 at `revision`.
+    /// The digests match Hugging Face's at that revision (LFS SHA-256 for
+    /// the two large files, the git blob SHA-1 for the rest, checked
+    /// 2026-12-15). A file that does not match is fetched again before any
+    /// load, so wrong bytes of the right length never reach the GPU.
+    struct PinnedFile: Sendable {
+        let name: String
+        let bytes: Int
+        let sha256: String
+    }
+
+    static let files: [PinnedFile] = [
+        PinnedFile(name: "config.json", bytes: 3366,
+                   sha256: "f3efc81b2ea8d96a45301037d3ccccbcccdef44a961845c87f286aaddbc6eaaa"),
+        PinnedFile(name: "model.safetensors.index.json", bytes: 101_944,
+                   sha256: "52e534c41f7b97708329c85f762e5882bf48bd5955a422c6ae74eba321e6048a"),
+        PinnedFile(name: "tokenizer.json", bytes: 19_989_343,
+                   sha256: "87a7830d63fcf43bf241c3c5242e96e62dd3fdc29224ca26fed8ea333db72de4"),
+        PinnedFile(name: "tokenizer_config.json", bytes: 1139,
+                   sha256: "e98f1901ac6f0adff67b1d540bfa0c36ac1a0cf59eb72ed78146ef89aafa1182"),
+        PinnedFile(name: "chat_template.jinja", bytes: 7756,
+                   sha256: "a4aee8afcf2e0711942cf848899be66016f8d14a889ff9ede07bca099c28f715"),
+        PinnedFile(name: "model.safetensors", bytes: 3_034_300_695,
+                   sha256: "5fb9acd0246866381cf8c5c354c6db1019f6498eec4ccb4f5edcc71ffeacb2db")
     ]
 
     static let totalBytes = Int64(files.reduce(0) { $0 + $1.bytes })
@@ -31,93 +57,123 @@ actor MLXCleanup {
             .appending(path: "Reed/CleanupModels/qwen3.5-4b-4bit-\(revision.prefix(8))", directoryHint: .isDirectory)
     }
 
-    private let log = Log(category: "cleanup-mlx")
-    private var container: ModelContainer?
-    private var preparing: Task<Void, Never>?
-    /// Bumped by `unload`: a load that started before it must not install
-    /// its model afterwards (the user switched to Apple's model mid-load).
-    private var generation = 0
-
-    /// Every file present at its pinned size.
-    static var isDownloaded: Bool {
+    /// Every file present at its pinned size: what Settings shows as
+    /// "downloaded" and offers to remove. Cheap, so not a proof: a load
+    /// verifies every digest first (`ensureFiles`).
+    static func isDownloaded(in directory: URL) -> Bool {
         files.allSatisfy { file in
             (try? FileManager.default.attributesOfItem(atPath: directory.appending(path: file.name).path)[.size] as? Int) == file.bytes
         }
     }
 
-    /// Download (once) and load, in the background. Cheap when already
-    /// loaded or under way.
+    static var isDownloaded: Bool { isDownloaded(in: directory) }
+
+    /// What the lifecycle touches outside itself.
+    struct Seams: Sendable {
+        /// Makes the directory hold exactly the pinned files, reporting progress.
+        var fetch: @Sendable (_ directory: URL, _ report: @escaping @Sendable (QwenPhase) async -> Void) async throws -> Void
+        var load: @Sendable (_ directory: URL) async throws -> any CleanupGenerator
+        /// A phase for Settings, stamped with the load it belongs to.
+        var publish: @Sendable (_ phase: QwenPhase, _ generation: Int) async -> Void
+        /// Whether the model should be in memory now (read when acted on).
+        var wanted: @Sendable () -> Bool
+        var loaded: @Sendable (Bool) -> Void
+    }
+
+    private let log = Log(category: "cleanup-mlx")
+    private let directory: URL
+    private let seams: Seams
+    private var generator: (any CleanupGenerator)?
+    private var preparing: Task<Void, Never>?
+    /// Bumped by `unload`. A load started before it installs nothing and
+    /// publishes nothing afterwards (the user switched away mid-load).
+    private var generation = 0
+
+    init(directory: URL, seams: Seams) {
+        self.directory = directory
+        self.seams = seams
+    }
+
+    /// Loads or frees the model to match `CleanupModelChoice.keepsQwenLoaded`,
+    /// read now: calls that arrive out of order still end in the state the
+    /// settings describe.
+    func reconcile() async {
+        if seams.wanted() { prepare() } else { await unload() }
+    }
+
+    /// Download (once), verify and load, in the background. Cheap when
+    /// already loaded or under way.
     func prepare() {
-        guard container == nil, preparing == nil else { return }
+        guard generator == nil, preparing == nil else { return }
         let started = generation
+        let seams = seams, directory = directory
+        let report: @Sendable (QwenPhase) async -> Void = { await seams.publish($0, started) }
         preparing = Task {
             let start = Date()
             do {
-                try await Self.download()
-                await Self.publish(.loading)
-                // Keep MLX's buffer cache small: the app sits beside whatever
-                // the user is working in.
-                MLX.GPU.set(cacheLimit: 256 * 1024 * 1024)
-                let loaded = try await LLMModelFactory.shared.loadContainer(from: Self.directory, using: TransformersTokenizerLoader())
+                try await seams.fetch(directory, report)
+                try Task.checkCancellation()
+                await report(.loading)
+                let loaded = try await seams.load(directory)
                 guard started == generation else { return }
-                container = loaded
-                QwenLoaded.set(true)
-                await Self.publish(.ready)
+                generator = loaded
+                seams.loaded(true)
+                await report(.ready)
                 log.notice(String(format: "qwen3.5-4b ready in %.1fs", Date().timeIntervalSince(start)))
                 // The first generation compiles its GPU kernels (~2 s): pay it
                 // now, not on the user's first dictation.
-                _ = try? await Self.generate(loaded, instructions: "Repeat the text.", user: "warm up", budget: 4)
+                _ = try? await loaded.generate(instructions: "Repeat the text.", user: "warm up", budget: 4)
             } catch {
                 guard started == generation else { return }
-                await Self.publish(.failed)
+                await report(.failed)
                 log.notice("qwen3.5-4b unavailable: \(error.localizedDescription)")
             }
             if started == generation { preparing = nil }
         }
     }
 
-    /// Frees the model (the user chose Apple's model). Files stay on disk.
+    /// Frees the model. Files stay on disk.
     func unload() async {
+        let wasActive = generator != nil || preparing != nil
         generation += 1
+        let current = generation
         preparing?.cancel()
         preparing = nil
-        container = nil
-        QwenLoaded.set(false)
-        MLX.GPU.clearCache()
-        await Self.publish(Self.isDownloaded ? .downloaded : .absent)
-        log.notice("qwen3.5-4b unloaded")
+        generator = nil
+        seams.loaded(false)
+        await seams.publish(Self.isDownloaded(in: directory) ? .downloaded : .absent, current)
+        if wasActive { log.notice("qwen3.5-4b unloaded") }
     }
 
-    /// Unloads, then deletes the download.
+    /// Unloads, waits for a cancelled load to let go of the files, then
+    /// deletes them (PR #33 review: Remove deleted the weights under a load
+    /// still reading them).
     func removeDownload() async {
+        let cancelled = preparing
         await unload()
-        try? FileManager.default.removeItem(at: Self.directory)
-        await Self.publish(.absent)
+        await cancelled?.value
+        // A load started while that one wound down owns the files now.
+        guard preparing == nil, generator == nil else { return }
+        try? FileManager.default.removeItem(at: directory)
+        await seams.publish(.absent, generation)
         log.notice("qwen3.5-4b download removed")
-    }
-
-    private static func publish(_ phase: QwenPhase) async {
-        await MainActor.run { CleanupModelStatus.shared.phase = phase }
     }
 
     /// Whether the model is loaded, waiting for a load under way (the bench).
     func waitUntilReady() async -> Bool {
         prepare()
         await preparing?.value
-        return container != nil
+        return generator != nil
     }
 
-    /// The proposal for one chunk, or nil when the model is not loaded yet
-    /// (the caller falls back to Apple's model).
+    /// The proposal for one chunk, or nil when the model is not loaded (the
+    /// caller falls back to Apple's model).
     func cleanIfReady(instructions: String, user: String, chunkChars: Int) async -> LocalCleanup.ModelReply? {
-        guard let container else {
-            prepare()
-            return nil
-        }
+        guard let generator else { return nil }
         let start = Date()
         do {
             let text = try await withDeadline(CleanupStats.ceilingDeadline) {
-                try await Self.generate(container, instructions: instructions, user: user, budget: 2 * chunkChars / 3 + 64)
+                try await generator.generate(instructions: instructions, user: user, budget: 2 * chunkChars / 3 + 64)
             }
             log.info(String(format: "qwen cleanup %.0f ms, %d chars", Date().timeIntervalSince(start) * 1000, chunkChars))
             return .text(text)
@@ -126,94 +182,6 @@ actor MLXCleanup {
         } catch {
             log.notice("qwen cleanup failed: \(error.localizedDescription)")
             return .failed("error")
-        }
-    }
-
-    /// Greedy, thinking off, the system prompt and user turn AICleanup sends.
-    private static func generate(_ container: ModelContainer, instructions: String, user: String, budget: Int) async throws -> String {
-        try await container.perform { context in
-            let tokens = try context.tokenizer.applyChatTemplate(
-                messages: [["role": "system", "content": instructions], ["role": "user", "content": user]],
-                tools: nil, additionalContext: ["enable_thinking": false])
-            let parameters = GenerateParameters(maxTokens: budget, temperature: 0)
-            var text = ""
-            for await item in try MLXLMCommon.generate(input: LMInput(tokens: MLXArray(tokens)), parameters: parameters, context: context) {
-                if let chunk = item.chunk { text += chunk }
-            }
-            for marker in ["<think>", "</think>", "<|im_end|>"] { text = text.replacingOccurrences(of: marker, with: "") }
-            return text.trimmingCharacters(in: .whitespacesAndNewlines)
-        }
-    }
-
-    /// Fetch whatever is missing or the wrong size, file by file, from the
-    /// pinned revision (huggingface.co and its CDN pass the network gate),
-    /// publishing progress for Settings twice a second.
-    private static func download() async throws {
-        let fm = FileManager.default
-        try fm.createDirectory(at: directory, withIntermediateDirectories: true)
-        let total = totalBytes
-        var done: Int64 = 0
-        for file in files {
-            let target = directory.appending(path: file.name)
-            if (try? fm.attributesOfItem(atPath: target.path)[.size] as? Int) == file.bytes {
-                done += Int64(file.bytes)
-                continue
-            }
-            let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file.name)")!
-            let capture = TaskCapture()
-            let base = done
-            let ticker = Task {
-                while !Task.isCancelled {
-                    await publish(.downloading(received: base + capture.received, total: total))
-                    try? await Task.sleep(for: .milliseconds(500))
-                }
-            }
-            defer { ticker.cancel() }
-            let (temporary, response) = try await URLSession.shared.download(from: url, delegate: capture)
-            let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size] as? Int) ?? -1
-            guard (response as? HTTPURLResponse)?.statusCode == 200, size == file.bytes else {
-                try? fm.removeItem(at: temporary)
-                throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.name])
-            }
-            try? fm.removeItem(at: target)
-            try fm.moveItem(at: temporary, to: target)
-            done += Int64(file.bytes)
-        }
-    }
-}
-
-/// Hands the download's task to the progress ticker.
-private final class TaskCapture: NSObject, URLSessionTaskDelegate, Sendable {
-    private let task = OSAllocatedUnfairLock<URLSessionTask?>(initialState: nil)
-    var received: Int64 { task.withLock { $0?.countOfBytesReceived ?? 0 } }
-    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
-        self.task.withLock { $0 = task }
-    }
-}
-
-/// swift-transformers' tokenizer behind mlx-swift-lm's protocol (what the
-/// MLXHuggingFace macro generates, without the macro package).
-struct TransformersTokenizerLoader: MLXLMCommon.TokenizerLoader {
-    func load(from directory: URL) async throws -> any MLXLMCommon.Tokenizer {
-        TokenizerBridge(upstream: try await Tokenizers.AutoTokenizer.from(modelFolder: directory))
-    }
-
-    private struct TokenizerBridge: MLXLMCommon.Tokenizer {
-        let upstream: any Tokenizers.Tokenizer
-        func encode(text: String, addSpecialTokens: Bool) -> [Int] { upstream.encode(text: text, addSpecialTokens: addSpecialTokens) }
-        func decode(tokenIds: [Int], skipSpecialTokens: Bool) -> String { upstream.decode(tokens: tokenIds, skipSpecialTokens: skipSpecialTokens) }
-        func convertTokenToId(_ token: String) -> Int? { upstream.convertTokenToId(token) }
-        func convertIdToToken(_ id: Int) -> String? { upstream.convertIdToToken(id) }
-        var bosToken: String? { upstream.bosToken }
-        var eosToken: String? { upstream.eosToken }
-        var unknownToken: String? { upstream.unknownToken }
-        func applyChatTemplate(messages: [[String: any Sendable]], tools: [[String: any Sendable]]?,
-                               additionalContext: [String: any Sendable]?) throws -> [Int] {
-            do {
-                return try upstream.applyChatTemplate(messages: messages, tools: tools, additionalContext: additionalContext)
-            } catch Tokenizers.TokenizerError.missingChatTemplate {
-                throw MLXLMCommon.TokenizerError.missingChatTemplate
-            }
         }
     }
 }

@@ -20,12 +20,19 @@ enum CleanupModelChoice: String, CaseIterable {
             ?? defaultChoice(physicalMemory: ProcessInfo.processInfo.physicalMemory)
     }
 
-    /// Whether launch loads Qwen. Only for an install that already turned
-    /// cleanup on: a fresh install has no tier yet (it reads as `.basic`),
+    /// The one rule for Qwen being in memory (PR #33 review: launch, the
+    /// pickers and the debug menu each had their own, and they disagreed):
+    /// Qwen chosen, cleanup on (`.ai`), and a macOS that can run cleanup
+    /// models (26). A fresh install has no tier yet (it reads as `.basic`),
     /// so Qwen's 3.1 GB download starts in onboarding's Cleanup step, where
     /// the user sees it and can pick Apple's model instead.
-    static func loadsAtLaunch(choice: CleanupModelChoice, tier: LocalCleanupTier) -> Bool {
-        choice == .qwen && tier == .ai
+    static func keepsQwenLoaded(choice: CleanupModelChoice, tier: LocalCleanupTier, modelsRun: Bool) -> Bool {
+        modelsRun && choice == .qwen && tier == .ai
+    }
+
+    static var keepsQwenLoaded: Bool {
+        guard #available(macOS 26.0, *) else { return false }
+        return keepsQwenLoaded(choice: current, tier: LocalCleanup.tier, modelsRun: true)
     }
 
     static func defaultChoice(physicalMemory: UInt64) -> CleanupModelChoice {
@@ -60,21 +67,44 @@ final class CleanupModelStatus: ObservableObject {
     static let shared = CleanupModelStatus()
 
     @Published private(set) var choice = CleanupModelChoice.current
-    @Published var phase: QwenPhase = MLXCleanup.isDownloaded ? .downloaded : .absent
+    @Published private(set) var phase: QwenPhase = MLXCleanup.isDownloaded ? .downloaded : .absent
+    /// The newest load a phase came from. A cancelled load's late phase is
+    /// older and is dropped (PR #33 review: it turned "downloaded" back into
+    /// "loading" after the user had switched away).
+    private var phaseGeneration = 0
     /// Whether cleanup is on; with it off Qwen is never loaded, so the row
     /// has no progress to report.
     @Published private(set) var cleanupOn = LocalCleanup.tier != .off
 
-    /// Stores the choice and starts or stops the model to match it:
-    /// choosing Apple's model, or turning cleanup off (`load: false`), frees
-    /// Qwen's memory at once.
-    func choose(_ choice: CleanupModelChoice, load: Bool = true) {
+    /// How a settings change reaches the model. A test swaps it to count
+    /// calls; under XCTest it does nothing by default, so no test process
+    /// starts a 3 GB download.
+    static var reconcileModel: @MainActor () -> Void = {
+        guard NSClassFromString("XCTestCase") == nil else { return }
+        Task { await MLXCleanup.shared.reconcile() }
+    }
+
+    /// Stores the choice, then loads or frees Qwen to match (`sync`).
+    /// "Try again" lands here too.
+    func choose(_ choice: CleanupModelChoice) {
         UserDefaults.standard.set(choice.rawValue, forKey: CleanupModelChoice.key)
         self.choice = choice
+        sync()
+    }
+
+    /// After any change to the choice or the cleanup setting
+    /// (`LocalCleanup.setTier` calls it): the model follows
+    /// `CleanupModelChoice.keepsQwenLoaded`, re-read by the actor itself.
+    func sync() {
+        choice = CleanupModelChoice.current
         cleanupOn = LocalCleanup.tier != .off
-        Task {
-            if choice == .qwen, load { await MLXCleanup.shared.prepare() } else { await MLXCleanup.shared.unload() }
-        }
+        Self.reconcileModel()
+    }
+
+    func apply(_ phase: QwenPhase, generation: Int) {
+        guard generation >= phaseGeneration else { return }
+        phaseGeneration = generation
+        self.phase = phase
     }
 
     /// Deletes Qwen's 3.1 GB download. Only offered while Apple's model is

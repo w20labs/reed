@@ -91,9 +91,10 @@ extension LocalCleanup {
     private static func modelCall(_ chunk: String, repair: Bool) async -> ModelReply {
         if let override = modelCallOverrideForTests { return await override(chunk, repair) }
         if #available(macOS 26.0, *) {
-            // Qwen when chosen and loaded; Apple's model otherwise (including
-            // while Qwen downloads), with the same prompt either way.
-            if CleanupModelChoice.current == .qwen,
+            // Qwen when it serves (chosen and loaded, the same predicate that
+            // routed here); Apple's model otherwise, including while Qwen
+            // downloads, with the same prompt either way.
+            if LocalCleanup.qwenServes,
                let reply = await MLXCleanup.shared.cleanIfReady(
                    instructions: repair ? AICleanup.repairInstructions : AICleanup.instructions,
                    user: AICleanup.wrap(chunk), chunkChars: chunk.count) {

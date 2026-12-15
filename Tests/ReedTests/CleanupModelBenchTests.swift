@@ -80,15 +80,18 @@ final class CleanupModelBenchTests: XCTestCase {
             XCTFail("REED_CLEANUP_ARMS must name distinct arms from afm, \(Self.openArms.sorted()); got \(arms)")
             return
         }
-        // The pipeline only reaches the model when Apple's is available,
-        // for every arm (the open arms replace the call, not the check).
-        guard #available(macOS 26.0, *), AICleanup.isAvailable else { throw XCTSkip("no Foundation Models") }
+        // Apple's model is needed only by the arm that measures it; the other
+        // arms route to the model tier as Qwen does (PR #33 review: an
+        // unconditional check skipped Qwen-only runs).
+        guard #available(macOS 26.0, *) else { throw XCTSkip("cleanup models need macOS 26") }
+        if arms.contains("afm"), !AICleanup.isAvailable { throw XCTSkip("no Foundation Models for the afm arm") }
         let server = URL(string: env["REED_CLEANUP_SERVER"] ?? "http://127.0.0.1:8798")!
         setvbuf(stdout, nil, _IOLBF, 0)
         let savedTier = UserDefaults.standard.string(forKey: LocalCleanup.tierKey)
         UserDefaults.standard.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
         defer {
             LocalCleanup.modelCallOverrideForTests = nil
+            LocalCleanup.qwenServesOverrideForTests = nil
             if let savedTier { UserDefaults.standard.set(savedTier, forKey: LocalCleanup.tierKey) }
             else { UserDefaults.standard.removeObject(forKey: LocalCleanup.tierKey) }
         }
@@ -96,6 +99,10 @@ final class CleanupModelBenchTests: XCTestCase {
         print("CM|env|\(ProcessInfo.processInfo.operatingSystemVersionString)|arms=\(arms.joined(separator: ","))|cases=\(cases.count)")
         var rows: [Row] = []
         for arm in arms {
+            // Each arm states who serves: with no override the app's own
+            // routing would hand the afm arm to a loaded Qwen (PR #33 review:
+            // both arms scored the same 66/78 because both ran Qwen).
+            LocalCleanup.qwenServesOverrideForTests = arm != "afm"
             if arm == "afm" {
                 LocalCleanup.modelCallOverrideForTests = nil
                 AICleanup.prewarm()

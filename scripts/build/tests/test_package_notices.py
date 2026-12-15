@@ -233,6 +233,31 @@ class NoticePackagerTests(unittest.TestCase):
         with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
             self.package()
 
+    def test_a_nested_acknowledgments_file_blocks_packaging(self):
+        # MLX keeps pocketfft's licence in mlx/ACKNOWLEDGMENTS.md (PR #33 review).
+        (self.checkouts / "libalpha/core").mkdir()
+        (self.checkouts / "libalpha/core/ACKNOWLEDGMENTS.md").write_text("## PocketFFT\nBSD\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "libalpha/core/ACKNOWLEDGMENTS.md"):
+            self.package()
+
+    def test_vendored_code_needs_the_notice_that_covers_it(self):
+        (self.checkouts / "libalpha/src/3rdparty").mkdir(parents=True)
+        (self.checkouts / "libalpha/src/3rdparty/fft.h").write_text("/* BSD, Someone */\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "vendored code checkout:libalpha/src/3rdparty"):
+            self.package()
+        self.mapping["vendored"] = [{"path": "checkout:libalpha/src/3rdparty", "notice": "checkout:libalpha/LICENSE"}]
+        self.save_mapping()
+        self.package()
+        self.mapping["vendored"] = [{"path": "checkout:libalpha/src/3rdparty", "notice": "checkout:libalpha/GONE"}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "names no packaged notice"):
+            self.package()
+
+    def test_tests_folders_are_not_shipped_so_not_checked(self):
+        (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)
+        (self.checkouts / "libalpha/Tests/vendor/NOTICE").write_text("x\n")
+        self.package()
+
     def test_a_mirror_rewritten_pin_blocks_packaging(self):
         data = json.loads(self.resolved.read_text())
         data["pins"][0]["kind"] = "localSourceControl"

@@ -38,6 +38,8 @@ import Foundation
 ///   is licensed on its own (up to three); a single unlicensed span still
 ///   rejects.
 ///
+/// Correction shape (model bench, 2026-12-15): deleting the new option
+/// after a marker, or the marker alone, keeps the wrong option.
 /// On rejection the caller falls back to the rules pass — same path as a
 /// model error, so a rejection is never worse than no model at all.
 enum CleanupGate {
@@ -52,6 +54,7 @@ enum CleanupGate {
         case newlineAdded = "newline"
         case emphasisRepeat = "emphasis-repeat"
         case truncation = "truncation"
+        case wrongOption = "wrong-option"
         case unlicensedDeletion = "unlicensed-deletion"
         case multipleDeletions = "multiple-deletions"
     }
@@ -171,14 +174,19 @@ enum CleanupGate {
             if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok) }) {
                 record(licence: .opener, fault: nil); continue
             }
+            // A correction is resolved by deleting the ABANDONED option. A
+            // span taking the marker with the new option after it, or the
+            // marker alone, keeps the wrong one (model bench, 2026-12-15:
+            // "three, I mean four" → "three"; "Thursday, no wait, Friday" →
+            // "Thursday, Friday").
+            if keepsWrongOption(span, input: inTok, output: outTok, asides: asides) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
             // The one restart rule (RestartLicence): shared with the rules
             // pass and seam assembly, so a restart the model deletes and a
             // restart the app collapses itself are the same thing.
             // ...unless, at the end, it loses the correction's new option.
             if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
             if RestartLicence.isRestart(span, tokens: inTok) { record(licence: .restart, fault: nil); continue }
-            var isStructural = false
-            var emphasis = false
+            var isStructural = false, emphasis = false
             for i in span {
                 let word = inTok[i]
                 if fillers.contains(word) || asides.contains(i) { continue }
@@ -246,6 +254,8 @@ enum CleanupGate {
     /// 2026-10-07, the model deleted "I'm sorry" and the gate let it).
     private static func isCue(_ i: Int, _ tokens: [String]) -> Bool {
         guard markers.contains(tokens[i]), i < tokens.count - 1 else { return false }
+        // "I mean it…" opening a sentence corrects nothing: content.
+        if tokens[i] == "mean" { return i >= 2 && tokens[i - 1] == "i" }
         guard tokens[i] == "sorry" else { return true }
         return i > 0 && !apologyLeads.contains(tokens[i - 1]) && !apologyObjects.contains(tokens[i + 1])
     }
@@ -265,6 +275,21 @@ enum CleanupGate {
         guard raw.contains(input.count - 1) else { return false }
         let kept = Set(output)
         return raw.contains { !kept.contains(input[$0]) && !isCue($0, input) && !fillers.contains(input[$0]) }
+    }
+
+    /// A span keeps a correction's wrong option when it drops content said
+    /// after its last marker that the output nowhere keeps (the new option),
+    /// or is only the marker, between two options. An aside (", I mean,")
+    /// is a filler, not a marker; "okay"/"actually" alone are not judged.
+    private static func keepsWrongOption(_ span: Range<Int>, input: [String], output: [String], asides: Set<Int>) -> Bool {
+        let cue = { (i: Int) in isCue(i, input) && !asides.contains(i) }
+        // A span reaching the end is the truncation rule's, as it always was.
+        guard span.upperBound < input.count, let last = span.last(where: cue) else { return false }
+        let kept = Set(output)
+        let incidental = { (i: Int) in cue(i) || fillers.contains(input[i]) || asides.contains(i) || functionWords.contains(input[i]) }
+        if span.contains(where: { $0 > last && !incidental($0) && !kept.contains(input[$0]) }) { return true }
+        return span.lowerBound > 0 && span.allSatisfy(incidental)
+            && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
     }
 
     private static func rawTokens(_ text: String) -> [String] {

@@ -31,7 +31,8 @@
           ],
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
-      ]
+      ],
+      "identity": "keyboardshortcuts"
     },
     {
       "id": "sparkle",
@@ -51,7 +52,8 @@
           ],
           "sha256": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
         }
-      ]
+      ],
+      "identity": "sparkle"
     },
     {
       "id": "onnxruntime-swift-package-manager",
@@ -88,7 +90,8 @@
           "min_bytes": 300000,
           "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
         }
-      ]
+      ],
+      "identity": "onnxruntime-swift-package-manager"
     },
     {
       "id": "fluidaudio",
@@ -189,7 +192,8 @@
           ],
           "sha256": "f29080b0389b53eb15c81fd882c3c71dcbf92b99c5d94ea51df9d7d877fd9fe4"
         }
-      ]
+      ],
+      "identity": "fluidaudio"
     },
     {
       "id": "parakeet-speech-model",

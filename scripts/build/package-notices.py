@@ -55,6 +55,45 @@ def pin_digest(resolved: Path) -> str:
     return hashlib.sha256(json.dumps(pins).encode()).hexdigest()
 
 
+UPSTREAM_NOTICE_DIRS = ("ThirdPartyLicenses", "THIRD_PARTY_LICENSES", "third-party-licenses", "LICENSES")
+
+
+def check_lockfile(resolved: Path) -> None:
+    """Every pin names its remote repository. A local SwiftPM mirror rewrites
+    a pin to localSourceControl, which no other machine can resolve (PR #33
+    review: an HTTPS location under kind localSourceControl broke every build)."""
+    for pin in json.loads(resolved.read_text()).get("pins", []):
+        kind, location = pin.get("kind"), pin.get("location", "")
+        if kind != "remoteSourceControl" or not location.startswith("https://"):
+            raise NoticeError(
+                f"Package.resolved pin {pin.get('identity')!r} is {kind!r} at {location!r}: "
+                "commit the remote pin (kind remoteSourceControl, an https location), never a mirror's"
+            )
+
+
+def check_upstream_notices(mapping: dict) -> None:
+    """A mapped package's own notice list binds: every file in its upstream
+    licence folder, and a root NOTICE, is packaged or excluded with a reason
+    (PR #32 review: FluidAudio's JapaneseG2P notice was linked code left out)."""
+    mapped = {n["source"] for c in mapping["components"] for n in c["notices"]}
+    waived = {}
+    for entry in mapping.get("excluded_notices", []):
+        if not entry.get("why"):
+            raise NoticeError(f"excluded notice {entry.get('source')!r} has no reason")
+        waived[entry["source"]] = entry["why"]
+    packages = {src.split(":", 1)[1].split("/", 1)[0] for src in mapped if src.startswith("checkout:")}
+    for pkg in sorted(packages):
+        root = CHECKOUTS / pkg
+        files = [f for f in root.glob("NOTICE*") if f.is_file()]
+        for name in UPSTREAM_NOTICE_DIRS:
+            if (root / name).is_dir():
+                files += [f for f in (root / name).rglob("*") if f.is_file() and not f.name.startswith(".")]
+        for f in sorted(files):
+            spec = f"checkout:{pkg}/{f.relative_to(root).as_posix()}"
+            if spec not in mapped and spec not in waived:
+                raise NoticeError(f"[{pkg}] upstream notice {spec} is neither packaged nor excluded with a reason")
+
+
 def resolve_source(spec: str) -> Path:
     """`checkout:<path>` under .build/checkouts, `repo:<path>` under the repo."""
     kind, _, rel = spec.partition(":")
@@ -143,6 +182,7 @@ def manifest_digest(manifest: Path) -> str:
 
 def package(resources: Path, check_only: bool = False) -> list[str]:
     mapping = json.loads(MAPPING.read_text())
+    check_lockfile(RESOLVED)
 
     expected = mapping.get("pin_digest") or ""
     actual = pin_digest(RESOLVED)
@@ -165,6 +205,8 @@ def package(resources: Path, check_only: bool = False) -> list[str]:
             "scripts/build/third-party-notices.json, update manifest_digest, and "
             "re-run. `selection` in that file records the products reviewed."
         )
+
+    check_upstream_notices(mapping)
 
     out = resources / DIRNAME
     planned: dict[str, bytes] = {}

@@ -158,7 +158,9 @@ class NoticePackagerTests(unittest.TestCase):
 
     def write_resolved(self, revision: str):
         self.resolved.write_text(
-            json.dumps({"pins": [{"identity": "libalpha", "state": {"revision": revision}}], "version": 3})
+            json.dumps({"pins": [{"identity": "libalpha", "kind": "remoteSourceControl",
+                                  "location": "https://example.com/libalpha", "state": {"revision": revision}}],
+                        "version": 3})
         )
 
     def repoint(self):
@@ -202,6 +204,42 @@ class NoticePackagerTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.out().iterdir()}, set(names))
 
     # AC-04 failure behaviour -------------------------------------------
+
+    # upstream notice lists and the lockfile (PR #32/#33 review) -------
+
+    def test_an_unmapped_upstream_licence_file_blocks_packaging(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/ported-g2p.md").write_text("MIT, ported code\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "ThirdPartyLicenses/ported-g2p.md"):
+            self.package()
+
+    def test_a_nested_upstream_licence_file_blocks_packaging(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/model").mkdir()
+        (self.checkouts / "libalpha/ThirdPartyLicenses/model/NOTICE").write_text("notice\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "ThirdPartyLicenses/model/NOTICE"):
+            self.package()
+
+    def test_an_unmapped_root_notice_blocks_packaging(self):
+        (self.checkouts / "libalpha/NOTICE.txt").write_text("Alpha NOTICE\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "libalpha/NOTICE.txt"):
+            self.package()
+
+    def test_an_upstream_file_excluded_with_a_reason_passes_and_without_one_fails(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/tts-data.md").write_text("GPL data\n")
+        self.mapping["excluded_notices"] = [{"source": "checkout:libalpha/ThirdPartyLicenses/tts-data.md", "why": "data not shipped"}]
+        self.save_mapping()
+        self.package()
+        self.mapping["excluded_notices"][0]["why"] = ""
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+
+    def test_a_mirror_rewritten_pin_blocks_packaging(self):
+        data = json.loads(self.resolved.read_text())
+        data["pins"][0]["kind"] = "localSourceControl"
+        self.resolved.write_text(json.dumps(data))
+        self.sync_digest()
+        with self.assertRaisesRegex(self.pn.NoticeError, "localSourceControl"):
+            self.package()
 
     def test_missing_source_fails_with_component_and_path(self):
         (self.checkouts / "libalpha/LICENSE").unlink()

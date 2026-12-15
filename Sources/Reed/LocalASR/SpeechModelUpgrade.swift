@@ -22,13 +22,31 @@ enum SpeechModelUpgrade {
         pinned == nil && variant == ParakeetFlag.legacyVariant
     }
 
+    enum LaunchAction: Equatable { case upgrade, finishRemovingLegacy, none }
+
+    /// What launch does. A quit or a failed delete after the swap leaves the
+    /// legacy folder behind with the new model already proven, so `isNeeded`
+    /// is false from then on: removal is retried on its own (PR #32 review).
+    static func launchAction(pinned: String?, running variant: String, legacyOnDisk: Bool) -> LaunchAction {
+        if isNeeded(pinned: pinned, running: variant) { return .upgrade }
+        if pinned == nil, variant == ParakeetFlag.defaultVariant, legacyOnDisk { return .finishRemovingLegacy }
+        return .none
+    }
+
     /// Launch, after the prewarm. Idempotent.
     @MainActor static func runIfNeeded() {
         // Never from a test process: a 600 MB download is not a unit test's
         // business, and CI has no model on purpose.
         guard NSClassFromString("XCTestCase") == nil, !running,
-              UserDefaults.standard.bool(forKey: OnboardingState.completedKey),
-              isNeeded(pinned: ParakeetFlag.pinned, running: ParakeetFlag.variant) else { return }
+              UserDefaults.standard.bool(forKey: OnboardingState.completedKey) else { return }
+        switch launchAction(pinned: ParakeetFlag.pinned, running: ParakeetFlag.variant,
+                            legacyOnDisk: ParakeetClient.isInstalled(variant: ParakeetFlag.legacyVariant)) {
+        case .none: return
+        case .finishRemovingLegacy:
+            if removeLegacyIfSwitched() { ulog.info("removed \(ParakeetFlag.legacyVariant) left by an earlier upgrade") }
+            return
+        case .upgrade: break
+        }
         running = true
         Task.detached(priority: .utility) {
             await perform(fetch: { variant in

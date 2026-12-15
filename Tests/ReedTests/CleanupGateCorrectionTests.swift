@@ -94,6 +94,36 @@ final class CleanupGateCorrectionTests: XCTestCase {
         XCTAssertEqual(verdict("There was no one at the door.", "There was at the door.", repair: false), .unlicensedDeletion)
     }
 
+    /// Review round 3: both options deleted. A frame word does not excuse
+    /// it, and neither does the same name said for another reason later.
+    func testDeletingBothOptionsIsRefused() {
+        for repair in [false, true] {
+            XCTAssertNotNil(verdict("Leave it in, no, on until Friday.", "Leave it until Friday.", repair: repair))
+            XCTAssertNotNil(verdict("Add Bob, no, Alice, and add an agenda item about Alice.",
+                                    "Add an agenda item about Alice.", repair: repair))
+        }
+    }
+
+    /// Review round 3: a dash, tab or no-break space before the comma is
+    /// still the pause that makes "no" a marker.
+    func testAPauseAfterADashOrAnyWhitespaceStillCounts() {
+        for spoken in ["Take two pills, no-, one pill before bed.", "Take two pills, no\t, one pill before bed.",
+                       "Take two pills, no\u{00A0}, one pill before bed.", "Take two pills, no — one pill before bed."] {
+            XCTAssertEqual(verdict(spoken, "Take two pills before bed.", repair: true), .wrongOption, spoken)
+        }
+        // A hyphen joining two words is not a pause: "no-one" is the pronoun.
+        XCTAssertEqual(verdict("There was no-one at the door.", "There was at the door.", repair: false), .unlicensedDeletion)
+    }
+
+    /// Review round 3: a sentence opening inside the chunk is a start too.
+    func testALiteralMarkerOpeningALaterSentenceIsContent() {
+        for repair in [false, true] {
+            XCTAssertEqual(verdict("Guard the door. Wait for me outside.", "Guard the door. For me outside.", repair: repair),
+                           .unlicensedDeletion)
+            XCTAssertNotNil(verdict("That works. No, I don't think so.", "That works. I don't think so.", repair: repair))
+        }
+    }
+
     // MARK: - Correct resolutions still pass
 
     /// Review round 1: "wait" governed by the word before it is the

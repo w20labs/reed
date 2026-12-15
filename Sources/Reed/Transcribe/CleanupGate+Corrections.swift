@@ -55,7 +55,10 @@ extension CleanupGate {
     /// marker is a correction whose tied alignment can start at 0 ("We'll
     /// wait for you, no, we'll leave").
     static func leadsWithLiteral(_ span: Range<Int>, _ tokens: [String], pauses: [Int: Character]) -> Bool {
-        guard span.lowerBound == 0,
+        // A sentence opening inside the chunk is a start too (round 3:
+        // "Guard the door. Wait for me outside.").
+        let opensSentence = span.lowerBound == 0 || pauses[span.lowerBound - 1].map { ".!?".contains($0) } == true
+        guard opensSentence,
               let head = span.first(where: { !openers.contains(tokens[$0]) && !fillers.contains(tokens[$0]) }) else { return false }
         if tokens[head] == "no" { return true }
         guard !span.contains(where: { isCue($0, tokens, pauses: pauses) }) else { return false }
@@ -90,9 +93,13 @@ extension CleanupGate {
         if dropsNewOption(span, input: input, cue: cue, skip: skip, pauses: pauses) { return true }
         // Only the marker deleted: both options stay. A preposition deleted
         // with it is the old option ("in, no, on the car" → "on the car").
-        let phrase = { (i: Int) in input[i] == "that" && i > 0 && input[i - 1] == "scratch" }
-        return span.lowerBound > 0 && span.allSatisfy({ cue($0) || skip($0) || phrase($0) })
+        return span.lowerBound > 0 && span.allSatisfy({ cue($0) || skip($0) || endsMarker($0, input) })
             && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
+    }
+
+    /// The "that" of "scratch that": part of the marker, not an option.
+    static func endsMarker(_ i: Int, _ input: [String]) -> Bool {
+        input[i] == "that" && i > 0 && input[i - 1] == "scratch"
     }
 
     /// Whether a deletion holding a marker took the correction's new option
@@ -105,7 +112,7 @@ extension CleanupGate {
     /// one pill"; #31 review rounds 1 and 2).
     static func dropsNewOption(_ span: Range<Int>, input: [String], cue: @escaping (Int) -> Bool,
                                skip: @escaping (Int) -> Bool, pauses: [Int: Character]) -> Bool {
-        let content = { (i: Int) in !cue(i) && !skip(i) }
+        let content = { (i: Int) in !cue(i) && !skip(i) && !endsMarker(i, input) }
         var windows = [span]
         var left = span, right = span
         while left.lowerBound > 0, input[left.lowerBound - 1] == input[left.upperBound - 1] {
@@ -120,15 +127,20 @@ extension CleanupGate {
         // The old option kept in some placement, the new one deleted.
         let keepsOld = { (window: Range<Int>) in window.first(where: cue).map { first in !window.contains { $0 < first && content($0) } } }
         if windows.contains(where: { tail($0) == true && keepsOld($0) == true }) { return true }
-        // Both deleted in every placement: the tail may only re-speak the old
-        // option's sentence ("Bob. Wait, no, send it to Alice") or repeat
-        // what the same sentence keeps after the span ("on 5:00 PM, at 5:00 PM").
+        // Both deleted in every placement: the tail may only be a frame,
+        // re-spoken from the old option's sentence ("Bob. Wait, no, send it
+        // to Alice") or restated as it is kept right after ("on 5:00 PM, at
+        // 5:00 PM"), never a word that is merely said again later ("…about
+        // Alice", round 3). A tail of function words alone must match too
+        // ("in, no, on until Friday", round 3).
         let stop = { (i: Int) in pauses[i].map { ".!?".contains($0) } ?? false }
-        let opens = (0..<span.lowerBound).last(where: stop).map { $0 + 1 } ?? 0
         guard let last = span.last(where: cue) else { return false }
-        // The sentence the new option was said in; it may end inside the span.
-        let closes = max(span.upperBound, (last..<input.count).first(where: stop).map { $0 + 1 } ?? input.count)
-        let said = Set(input[opens..<span.lowerBound]).union(input[span.upperBound..<closes])
-        return span.contains { $0 > last && content($0) && !functionWords.contains(input[$0]) && !said.contains(input[$0]) }
+        let saidTail = span.filter { $0 > last && content($0) }
+        let opens = (0..<span.lowerBound).last(where: stop).map { $0 + 1 } ?? 0
+        let closes = (last..<input.count).first(where: stop).map { $0 + 1 } ?? input.count
+        let next = input[span.upperBound..<min(max(span.upperBound, closes), span.upperBound + saidTail.count)]
+        let said = Set(input[opens..<span.lowerBound]).union(next)
+        let words = saidTail.filter { !functionWords.contains(input[$0]) }
+        return (words.isEmpty ? saidTail : words).contains { !said.contains(input[$0]) }
     }
 }

@@ -322,10 +322,19 @@ enum CleanupGate {
     /// Token indices followed by a spoken pause in the transcript (a comma,
     /// semicolon or sentence end), by the mark: "no, one pill" is a marker, "no one" is not.
     private static func pauseIndices(_ text: String, tokens: [GateVerdict.Token]) -> [Int: Character] {
+        // Any whitespace and dashes may sit between the word and its mark
+        // ("no-,", "no\t,"); a dash set off by a space is a pause itself
+        // ("no — one"), one joining two words is not ("no-one"). #31 review round 3.
+        let dashes: Set<Character> = ["-", "‐", "‑", "‒", "–", "—", "―"]
         var result: [Int: Character] = [:]
         for i in tokens.indices {
-            let rest = text[tokens[i].characters.upperBound...].drop(while: { $0 == " " })
-            if let mark = rest.first, ",;:.!?".contains(mark) { result[i] = mark }
+            let rest = text[tokens[i].characters.upperBound...]
+            let gap = rest.prefix(while: { $0.isWhitespace || dashes.contains($0) })
+            if let mark = rest.dropFirst(gap.count).first, ",;:.!?…".contains(mark) {
+                result[i] = mark
+            } else if gap.contains(where: { dashes.contains($0) }), gap.contains(where: \.isWhitespace) || gap.count == rest.count {
+                result[i] = ","
+            }
         }
         return result
     }

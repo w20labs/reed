@@ -135,6 +135,31 @@ final class MLXCleanupLifecycleTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "Remove kept the download")
     }
 
+    /// Round 2: switching to Apple first (an unload) used to forget the
+    /// cancelled loader, so the Remove the picker then offered did not wait.
+    func testRemoveAfterSwitchingAwayStillWaitsForTheLoader() async throws {
+        let gate = Gate()
+        let filesWhenLoadEnded = Box<Bool?>(nil)
+        let weights = directory.appending(path: "model.safetensors")
+        let cleanup = MLXCleanup(directory: directory, seams: seams(load: { _ in
+            await gate.pass()
+            filesWhenLoadEnded.set(FileManager.default.fileExists(atPath: weights.path))
+            return Echo()
+        }))
+        await cleanup.prepare()
+        await gate.waitEntered()
+        await cleanup.unload()                       // the switch to Apple
+        let removal = Task { await cleanup.removeDownload() }
+        for _ in 0..<100 where FileManager.default.fileExists(atPath: weights.path) {
+            try await Task.sleep(for: .milliseconds(2))
+        }
+        XCTAssertTrue(FileManager.default.fileExists(atPath: weights.path), "Remove deleted the weights under a running load")
+        await gate.release()
+        await removal.value
+        XCTAssertEqual(filesWhenLoadEnded.get, true)
+        XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "Remove kept the download")
+    }
+
     // MARK: - A dictation never starts a load
 
     func testAFailedLoadIsRetriedOnlyWhenAsked() async {

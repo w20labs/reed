@@ -85,6 +85,11 @@ actor MLXCleanup {
     private let seams: Seams
     private var generator: (any CleanupGenerator)?
     private var preparing: Task<Void, Never>?
+    /// Every worker still running, cancelled ones included, until it ends:
+    /// `unload` forgets `preparing`, but a cancelled loader can still be
+    /// reading the files (PR #33 review, round 2).
+    private var workers: [Int: Task<Void, Never>] = [:]
+    private var nextWorker = 0
     /// Bumped by `unload`. A load started before it installs nothing and
     /// publishes nothing afterwards (the user switched away mid-load).
     private var generation = 0
@@ -108,7 +113,10 @@ actor MLXCleanup {
         let started = generation
         let seams = seams, directory = directory
         let report: @Sendable (QwenPhase) async -> Void = { await seams.publish($0, started) }
+        let id = nextWorker
+        nextWorker += 1
         preparing = Task {
+            defer { workers[id] = nil }
             let start = Date()
             do {
                 try await seams.fetch(directory, report)
@@ -130,6 +138,7 @@ actor MLXCleanup {
             }
             if started == generation { preparing = nil }
         }
+        workers[id] = preparing
     }
 
     /// Frees the model. Files stay on disk.
@@ -145,15 +154,14 @@ actor MLXCleanup {
         if wasActive { log.notice("qwen3.5-4b unloaded") }
     }
 
-    /// Unloads, waits for a cancelled load to let go of the files, then
+    /// Unloads, waits for every cancelled load to let go of the files, then
     /// deletes them (PR #33 review: Remove deleted the weights under a load
-    /// still reading them).
+    /// still reading them; round 2: also after a switch had forgotten it).
     func removeDownload() async {
-        let cancelled = preparing
         await unload()
-        await cancelled?.value
+        for worker in Array(workers.values) { await worker.value }
         // A load started while that one wound down owns the files now.
-        guard preparing == nil, generator == nil else { return }
+        guard preparing == nil, generator == nil, workers.isEmpty else { return }
         try? FileManager.default.removeItem(at: directory)
         await seams.publish(.absent, generation)
         log.notice("qwen3.5-4b download removed")

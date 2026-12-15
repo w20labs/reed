@@ -33,14 +33,20 @@ enum SpeechModelUpgrade {
         return .none
     }
 
+    /// The same, reading the legacy folder where launch does: anything left
+    /// counts, a partial delete included (PR #32 review, round 2).
+    static func launchAction(pinned: String?, running variant: String,
+                             legacyDirectory: URL = ParakeetClient.modelDirectory(for: ParakeetFlag.legacyVariant)) -> LaunchAction {
+        launchAction(pinned: pinned, running: variant, legacyOnDisk: ModelStore.legacySpeechModelOnDisk(directory: legacyDirectory))
+    }
+
     /// Launch, after the prewarm. Idempotent.
     @MainActor static func runIfNeeded() {
         // Never from a test process: a 600 MB download is not a unit test's
         // business, and CI has no model on purpose.
         guard NSClassFromString("XCTestCase") == nil, !running,
               UserDefaults.standard.bool(forKey: OnboardingState.completedKey) else { return }
-        switch launchAction(pinned: ParakeetFlag.pinned, running: ParakeetFlag.variant,
-                            legacyOnDisk: ParakeetClient.isInstalled(variant: ParakeetFlag.legacyVariant)) {
+        switch launchAction(pinned: ParakeetFlag.pinned, running: ParakeetFlag.variant) {
         case .none: return
         case .finishRemovingLegacy:
             if removeLegacyIfSwitched() { ulog.info("removed \(ParakeetFlag.legacyVariant) left by an earlier upgrade") }

@@ -503,14 +503,6 @@
       "why": "FluidAudio_LuxTtsG2pResources.bundle holds GPL-3.0-or-later LuxTTS pronunciation data used only by FluidAudio's text-to-speech, which Reed never calls; build-app.sh refuses to package it (FluidAudio's own notice: apps that don't use LuxTTS can leave it out)"
     },
     {
-      "id": "swift-syntax",
-      "why": "build-time dependency of mlx-swift-lm's MLXHuggingFace macros, which Reed does not use; nothing from it is linked"
-    },
-    {
-      "id": "swift-asn1",
-      "why": "used only by swift-crypto's CryptoExtras, which Reed does not link"
-    },
-    {
       "id": "mlx-swift-lm-other-products",
       "why": "MLXVLM, MLXEmbedders, MLXHuggingFace, MLXFoundationModels and the rest are not linked; Reed links MLXLLM and MLXLMCommon only"
     }
@@ -541,6 +533,10 @@
     {
       "source": "checkout:mlx-swift-lm/ACKNOWLEDGMENTS.md",
       "why": "contributor list only; no third-party licence"
+    },
+    {
+      "source": "checkout:Sparkle/Vendor/ed25519-sparkle/license.txt",
+      "why": "the same Ed25519 licence text (Orson Peters, 2015) is reproduced in Sparkle's LICENSE under EXTERNAL LICENSES, which ships"
     }
   ],
   "vendored": [
@@ -563,6 +559,16 @@
       "path": "checkout:swift-crypto/Sources/CCryptoBoringSSL/third_party",
       "notice": "",
       "why": "fiat, inside BoringSSL: not linked on Apple platforms (0 BoringSSL or fiat symbols in the release binary); swift-crypto uses CryptoKit there"
+    }
+  ],
+  "excluded_packages": [
+    {
+      "identity": "swift-syntax",
+      "why": "build-time dependency of mlx-swift-lm's MLXHuggingFace macros, which Reed does not use; nothing from it is linked"
+    },
+    {
+      "identity": "swift-asn1",
+      "why": "used only by swift-crypto's CryptoExtras, which Reed does not link"
     }
   ]
 }

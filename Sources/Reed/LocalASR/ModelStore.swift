@@ -51,6 +51,12 @@ enum ModelStore {
     /// and running (`SpeechModelUpgrade`). Only that one FluidAudio folder,
     /// and never while the flag pins it. Returns whether it is gone.
     @discardableResult
+    /// Whether anything of the legacy model's folder is left — a partial
+    /// delete counts: "every file present" would skip it (PR #32 review, round 2).
+    static func legacySpeechModelOnDisk(directory: URL = ParakeetClient.modelDirectory(for: ParakeetFlag.legacyVariant)) -> Bool {
+        FileManager.default.fileExists(atPath: directory.path)
+    }
+
     static func removeLegacySpeechModel(directory: URL = ParakeetClient.modelDirectory(for: ParakeetFlag.legacyVariant),
                                         defaults: UserDefaults = .standard) -> Bool {
         guard ParakeetFlag.pinned != ParakeetFlag.legacyVariant else { return false }

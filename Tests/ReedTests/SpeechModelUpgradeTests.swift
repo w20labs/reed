@@ -139,6 +139,22 @@ final class SpeechModelUpgradeTests: XCTestCase {
                        .finishRemovingLegacy)
     }
 
+    /// Round 2: a delete that stopped part-way leaves an incomplete folder;
+    /// it is still on disk and still removed.
+    func testAPartlyDeletedLegacyFolderIsStillFinished() throws {
+        let folder = FileManager.default.temporaryDirectory.appendingPathComponent("reed-partial-v3-\(UUID().uuidString)")
+        try FileManager.default.createDirectory(at: folder, withIntermediateDirectories: true)
+        defer { try? FileManager.default.removeItem(at: folder) }
+        try Data("x".utf8).write(to: folder.appendingPathComponent("leftover.mlmodelc"))
+        XCTAssertFalse(AsrModels.modelsExist(at: folder, version: ParakeetClient.version(for: ParakeetFlag.legacyVariant)))
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.defaultVariant,
+                                                       legacyDirectory: folder),
+                       .finishRemovingLegacy)
+        try FileManager.default.removeItem(at: folder)
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.defaultVariant,
+                                                       legacyDirectory: folder), .none)
+    }
+
     func testLaunchUpgradesALegacyInstallAndOtherwiseDoesNothing() {
         XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.legacyVariant, legacyOnDisk: true), .upgrade)
         XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.defaultVariant, legacyOnDisk: false), .none)

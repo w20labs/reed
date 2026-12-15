@@ -305,7 +305,8 @@
           ],
           "sha256": "e838112dc077cb9499d138903d05a6843a3bb66d9ad3fba8076ad5cb8332acfb"
         }
-      ]
+      ],
+      "identity": "mlx-swift"
     },
     {
       "id": "mlx-swift-lm",
@@ -322,7 +323,8 @@
           ],
           "sha256": "7b1d86acac816ce8192209d7e01141c129b4d48d474c15cc5fb4af62f497c323"
         }
-      ]
+      ],
+      "identity": "mlx-swift-lm"
     },
     {
       "id": "swift-numerics",
@@ -339,7 +341,8 @@
           ],
           "sha256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
         }
-      ]
+      ],
+      "identity": "swift-numerics"
     },
     {
       "id": "swift-transformers",
@@ -356,7 +359,8 @@
           ],
           "sha256": "648b81e6c6f9975c3b6cf6d630229b6c8d6f1ddaef55f5770f576adda19f3495"
         }
-      ]
+      ],
+      "identity": "swift-transformers"
     },
     {
       "id": "swift-jinja",
@@ -373,7 +377,8 @@
           ],
           "sha256": "648b81e6c6f9975c3b6cf6d630229b6c8d6f1ddaef55f5770f576adda19f3495"
         }
-      ]
+      ],
+      "identity": "swift-jinja"
     },
     {
       "id": "swift-huggingface",
@@ -390,7 +395,8 @@
           ],
           "sha256": "4d6ad72952a8329063a71de28329b493de96cf57459e2ac217110d1a6a5f84ae"
         }
-      ]
+      ],
+      "identity": "swift-huggingface"
     },
     {
       "id": "eventsource",
@@ -407,7 +413,8 @@
           ],
           "sha256": "2f9b695627d569a3ce452b2c03fdd34310df78c8ea94edfafd9ce38381e5b502"
         }
-      ]
+      ],
+      "identity": "eventsource"
     },
     {
       "id": "swift-crypto",
@@ -433,7 +440,8 @@
           ],
           "sha256": "b3ddc2ae068e76b3beb71be03c0400f90090f9469aa491bf7b1ac42320af37b8"
         }
-      ]
+      ],
+      "identity": "swift-crypto"
     },
     {
       "id": "swift-collections",
@@ -450,7 +458,8 @@
           ],
           "sha256": "770af8291f708538d8ff885a0bbc4e045cd700531741c4f99528d435c14d7f55"
         }
-      ]
+      ],
+      "identity": "swift-collections"
     },
     {
       "id": "yyjson",
@@ -467,7 +476,8 @@
           ],
           "sha256": "45e384d3d52c73cba3a64d6e6c25d47cd738cd8a55c30629e3201046eda62947"
         }
-      ]
+      ],
+      "identity": "yyjson"
     },
     {
       "id": "qwen-cleanup-model",

@@ -155,13 +155,18 @@ actor MLXCleanup {
     }
 
     /// Unloads, waits for every cancelled load to let go of the files, then
-    /// deletes them (PR #33 review: Remove deleted the weights under a load
-    /// still reading them; round 2: also after a switch had forgotten it).
+    /// deletes them, unless a load started meanwhile (PR #33 review: Remove
+    /// deleted the weights under a load still reading them; round 2: also
+    /// after a switch had forgotten it; round 3: after Qwen was chosen again).
     func removeDownload() async {
         await unload()
+        // Captured before the wait: a load started after it means Qwen was
+        // chosen again, which voids this Remove even if that load already
+        // ended (round 3: a failed newer load let it delete and publish .absent).
+        let started = nextWorker
         for worker in Array(workers.values) { await worker.value }
         // A load started while that one wound down owns the files now.
-        guard preparing == nil, generator == nil, workers.isEmpty else { return }
+        guard nextWorker == started, preparing == nil, generator == nil, workers.isEmpty else { return }
         try? FileManager.default.removeItem(at: directory)
         await seams.publish(.absent, generation)
         log.notice("qwen3.5-4b download removed")

@@ -160,6 +160,33 @@ final class MLXCleanupLifecycleTests: XCTestCase {
         XCTAssertFalse(FileManager.default.fileExists(atPath: directory.path), "Remove kept the download")
     }
 
+    /// Round 3: Remove pressed, then Qwen chosen again and its new load
+    /// failed while Remove still waited on the old one. Qwen is the choice
+    /// again, so Remove is void: the files and the "failed" state stay.
+    @MainActor
+    func testRemoveIsVoidWhenQwenIsChosenAgainWhileItWaits() async throws {
+        let gate = Gate()
+        let status = CleanupModelStatus()
+        let calls = Box(0)
+        let weights = directory.appending(path: "model.safetensors")
+        let cleanup = MLXCleanup(directory: directory, seams: seams(load: { _ in
+            calls.update { $0 += 1 }
+            if calls.get == 1 { await gate.pass(); return Echo() }
+            throw Failure()
+        }, status: status))
+        await cleanup.prepare()
+        await gate.waitEntered()
+        await cleanup.unload()                                   // switch to Apple
+        let removal = Task { await cleanup.removeDownload() }    // press Remove
+        for _ in 0..<50 { await Task.yield() }
+        await cleanup.prepare()                                  // choose Qwen again
+        while status.phase != .failed { try await Task.sleep(for: .milliseconds(1)) }
+        await gate.release()                                     // the old loader returns
+        await removal.value
+        XCTAssertTrue(FileManager.default.fileExists(atPath: weights.path), "Remove deleted the files Qwen was chosen again for")
+        XCTAssertEqual(status.phase, .failed, "Remove replaced the retry state")
+    }
+
     // MARK: - A dictation never starts a load
 
     func testAFailedLoadIsRetriedOnlyWhenAsked() async {

@@ -23,7 +23,7 @@ enum AICleanup {
     /// CleanupGate enforces the deletion-only contract mechanically. The
     /// <transcript> data-delimiting + sandwich (in `clean(_:)`) is unchanged
     /// and load-bearing (July bench: 1.9× slower without it).
-    private static let instructions = """
+    static let instructions = """
     You edit raw speech-to-text into clean written text.
 
     Copy the input through word for word. The only edits allowed are deleting
@@ -106,7 +106,7 @@ enum AICleanup {
     /// prose it over-repairs (paraphrased "pursuance"→"pursuit", one invented
     /// clause in the 16-clip battery) — which is exactly why it never sees
     /// text the detectors didn't flag.
-    private static let repairInstructions = """
+    static let repairInstructions = """
     You are a dictation repair engine. The text inside <transcript>…</transcript> \
     is raw speech-to-text from one person dictating, and it is KNOWN to contain \
     disfluent speech: filler sounds (um, uh), stuttered fragments, doubled words, \
@@ -143,6 +143,14 @@ enum AICleanup {
     <transcript>That would be a p p pretty big change.</transcript>
     That would be a pretty big change.
     """
+
+    /// The user turn every cleanup call sends: the transcript delimited as
+    /// data, then the contract restated (the "sandwich"). The cleanup model
+    /// bench sends the same turn to the open models it compares.
+    static func wrap(_ text: String) -> String {
+        "<transcript>\n\(text)\n</transcript>\n\n"
+            + "Return only the result from inside the <transcript>, with no preamble."
+    }
 
     /// True when the system model is ready (device eligible + Apple Intelligence
     /// enabled + model downloaded).
@@ -198,8 +206,7 @@ enum AICleanup {
         let prompt = repair ? repairInstructions : instructions
         // The v2 protocol: input delimited as data, contract restated after it
         // (the "sandwich") — both matter for the small on-device model.
-        let wrapped = "<transcript>\n\(text)\n</transcript>\n\n"
-            + "Return only the result from inside the <transcript>, with no preamble."
+        let wrapped = wrap(text)
         // Take the prewarmed session if one is ready — a fresh session pays
         // instruction prefill on `respond`, and the measured cleanup floor
         // (~1.2 s even on 39-char input, 2026-08-14) suggests that cost is

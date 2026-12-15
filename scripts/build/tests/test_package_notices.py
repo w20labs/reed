@@ -121,6 +121,7 @@ class NoticePackagerTests(unittest.TestCase):
             "components": [
                 {
                     "id": "libalpha",
+                    "identity": "libalpha",
                     "pin": PIN_A,
                     "selected": "product Alpha",
                     "notices": [
@@ -288,6 +289,61 @@ class NoticePackagerTests(unittest.TestCase):
         self.save_mapping()
         with self.assertRaisesRegex(self.pn.NoticeError, "'libalpha'.*no component"):
             self.package()
+
+    # round 3: identity, real reasons, and what the linker was given ------
+
+    def add_beta(self, linked_modules=("Alpha",)):
+        (self.checkouts / "libbeta").mkdir()
+        (self.checkouts / "libbeta/LICENSE").write_text("Beta licence\n")
+        data = json.loads(self.resolved.read_text())
+        data["pins"].append({"identity": "libbeta", "kind": "remoteSourceControl",
+                             "location": "https://example.com/libbeta.git", "state": {"revision": "b" * 40}})
+        self.resolved.write_text(json.dumps(data))
+        self.mapping["components"].append({"id": "libbeta", "identity": "libbeta", "pin": "b" * 40, "notices": [
+            {"source": "checkout:libbeta/LICENSE", "dest": "Beta-LICENSE.txt", "kind": "elected"}]})
+        self.sync_digest()
+        self.sync_hashes()
+        self.link_list = self.dir / "Objects.LinkFileList"
+        self.link_list.write_text("".join(f"/x/release/{m}.build/a.o\n" for m in linked_modules))
+        targets = {self.dir: {"Reed"}, self.checkouts / "libalpha": {"Alpha"}, self.checkouts / "libbeta": {"Beta"}}
+        self.pn.package_targets = lambda root: targets[Path(root)]
+
+    def test_swapped_revisions_between_components_block_packaging(self):
+        self.add_beta()
+        alpha, beta = self.mapping["components"]
+        alpha["pin"], beta["pin"] = beta["pin"], alpha["pin"]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "component 'libalpha' pins"):
+            self.package()
+
+    def test_a_component_shipping_another_packages_notices_blocks_packaging(self):
+        self.add_beta()
+        self.mapping["components"][1]["notices"][0]["source"] = "checkout:libalpha/LICENSE"
+        self.sync_hashes()
+        with self.assertRaisesRegex(self.pn.NoticeError, "must ship notices from checkout:libbeta/"):
+            self.package()
+
+    def test_a_blank_reason_is_no_reason(self):
+        self.add_beta()
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "   "}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+
+    def test_an_excluded_package_that_is_linked_blocks_packaging(self):
+        self.add_beta(linked_modules=("Alpha", "Beta", "Reed"))
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.pn.package(self.resources, link_list=None)          # the mapping alone cannot tell
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(module Beta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+        self.link_list.write_text("/x/release/Alpha.build/a.o\n/x/release/Reed.build/b.o\n")
+        self.pn.package(self.resources, link_list=self.link_list)
+        self.link_list.write_text("/x/release/Mystery.build/a.o\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "Mystery belongs to no pinned package"):
+            self.pn.package(self.resources, link_list=self.link_list)
 
     def test_tests_folders_are_not_shipped_so_not_checked(self):
         (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)

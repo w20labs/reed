@@ -107,7 +107,10 @@ mkdir -p "$BUNDLE/Contents/Resources"
 # find: it missed the ONNX Runtime binary's notices and FluidAudio's nested
 # texts entirely, and copied checkouts that were no longer in Package.resolved.
 # A missing, corrupt or drifted input is a failed build, not a quiet omission.
-python3 scripts/build/package-notices.py "$BUNDLE/Contents/Resources"
+# --linked: the linker's own input list decides which packages ship, so an
+# excluded package that is in fact linked fails the build (#32 review round 3).
+SWIFT="$SWIFT" python3 scripts/build/package-notices.py "$BUNDLE/Contents/Resources" \
+    --linked "$BIN_PATH/$APP_NAME.product/Objects.LinkFileList"
 
 cp "$EXEC_PATH" "$BUNDLE/Contents/MacOS/$APP_NAME"
 # Every packaged executable, ARCH=native included: a Rosetta host's native

@@ -25,7 +25,10 @@ from __future__ import annotations
 import argparse
 import hashlib
 import json
+import os
+import re
 import shutil
+import subprocess
 import sys
 from pathlib import Path
 
@@ -102,6 +105,11 @@ def _vendored_dirs(root: Path) -> list[Path]:
                   and not any(part in ("Tests", "tests", ".build") for part in d.relative_to(root).parts))
 
 
+def reason(entry: dict) -> bool:
+    """A written reason: words, not whitespace (PR #32/#33 review round 3)."""
+    return bool(re.search(r"[A-Za-z]{3}", entry.get("why") or ""))
+
+
 def checkout_name(pin: dict) -> str:
     """The .build/checkouts folder SwiftPM gives a pin: its repository's name."""
     name = pin.get("location", "").rstrip("/").rsplit("/", 1)[-1]
@@ -109,28 +117,77 @@ def checkout_name(pin: dict) -> str:
 
 
 def check_pins_covered(mapping: dict, resolved: Path) -> list[str]:
-    """Every pin in Package.resolved is a mapped component (by revision) or an
-    excluded package with a reason. The set comes from the lockfile, never
-    from the mapping: a component deleted from the mapping must not delete
-    its package from the check (PR #32/#33 review round 2: removing
-    swift-numerics' component still packaged). Returns the checkout folders
-    of the shipped pins, for the upstream-notice scan."""
-    mapped = {c.get("pin") for c in mapping["components"]}
+    """Every pin in Package.resolved is the component that names it, at its
+    revision, or an excluded package with a reason. The set comes from the
+    lockfile, never from the mapping: a component deleted from the mapping
+    must not delete its package from the check (round 2), and a component is
+    matched by its package's identity, not by a revision another component
+    could carry (round 3: two swapped revisions passed). Returns the
+    checkout folders of the shipped pins, for the upstream-notice scan."""
+    by_identity = {}
+    for c in mapping["components"]:
+        if c.get("identity"):
+            if c["identity"] in by_identity:
+                raise NoticeError(f"two components name package {c['identity']!r}")
+            by_identity[c["identity"]] = c
     excluded = {}
     for entry in mapping.get("excluded_packages", []):
-        if not entry.get("why"):
+        if not reason(entry):
             raise NoticeError(f"excluded package {entry.get('identity')!r} has no reason")
         excluded[entry["identity"]] = entry["why"]
     shipped = []
     for pin in json.loads(resolved.read_text()).get("pins", []):
         identity, revision = pin.get("identity"), (pin.get("state") or {}).get("revision")
         if identity in excluded:
+            if identity in by_identity:
+                raise NoticeError(f"package {identity!r} is both a component and excluded")
             continue
-        if revision not in mapped:
+        component = by_identity.get(identity)
+        if component is None:
             raise NoticeError(f"Package.resolved pin {identity!r} ({revision}) has no component in the notice mapping "
                               "and is not an excluded package with a reason")
+        if component.get("pin") != revision:
+            raise NoticeError(f"component {component['id']!r} pins {component.get('pin')} but Package.resolved has "
+                              f"{identity!r} at {revision}")
+        own = f"checkout:{checkout_name(pin)}/"
+        stray = [n["source"] for n in component["notices"] if n["source"].startswith("checkout:") and not n["source"].startswith(own)]
+        if stray or not any(n["source"].startswith(own) for n in component["notices"]):
+            raise NoticeError(f"component {component['id']!r} for {identity!r} must ship notices from {own} "
+                              f"and only from there (found {stray or 'none of its own'})")
         shipped.append(checkout_name(pin))
     return sorted(shipped)
+
+
+def package_targets(root: Path) -> set[str]:
+    """The targets a package declares, from SwiftPM itself."""
+    swift = os.environ.get("SWIFT", "swift").split()
+    out = subprocess.run([*swift, "package", "dump-package", "--package-path", str(root)],
+                         capture_output=True, text=True)
+    if out.returncode != 0:
+        raise NoticeError(f"could not read the targets of {root}: {out.stderr.strip()[:300]}")
+    return {t["name"] for t in json.loads(out.stdout)["targets"]}
+
+
+def check_linked(mapping: dict, resolved: Path, link_list: Path) -> None:
+    """What the linker was given decides what ships, never the mapping's word
+    for it: every module in the app's link list belongs to Reed or to a
+    mapped component, and no excluded package has one (round 3: excluding
+    the linked ONNX Runtime package dropped its notices and passed)."""
+    if not link_list.is_file():
+        raise NoticeError(f"link list {link_list} is missing: build before packaging notices")
+    modules = set(re.findall(r"/([^/\n]+)\.build/", link_list.read_text()))
+    if not modules:
+        raise NoticeError(f"link list {link_list} names no modules")
+    owner = {t: "Reed" for t in package_targets(ROOT)}
+    for pin in json.loads(resolved.read_text()).get("pins", []):
+        for t in package_targets(CHECKOUTS / checkout_name(pin)):
+            owner.setdefault(t, pin["identity"])
+    excluded = {e["identity"] for e in mapping.get("excluded_packages", [])}
+    for module in sorted(modules):
+        if module not in owner:
+            raise NoticeError(f"linked module {module} belongs to no pinned package")
+        if owner[module] in excluded:
+            raise NoticeError(f"excluded package {owner[module]!r} is linked (module {module}): map its notices")
 
 
 def check_upstream_notices(mapping: dict, packages: list[str]) -> None:
@@ -141,13 +198,13 @@ def check_upstream_notices(mapping: dict, packages: list[str]) -> None:
     mapped = {n["source"] for c in mapping["components"] for n in c["notices"]}
     waived = {}
     for entry in mapping.get("excluded_notices", []):
-        if not entry.get("why"):
+        if not reason(entry):
             raise NoticeError(f"excluded notice {entry.get('source')!r} has no reason")
         waived[entry["source"]] = entry["why"]
     covered = {}
     for entry in mapping.get("vendored", []):
         by = entry.get("notice") or ""
-        if by not in mapped and not entry.get("why"):
+        if by not in mapped and not reason(entry):
             raise NoticeError(f"vendored {entry.get('path')!r} names no packaged notice and no reason")
         covered[entry["path"]] = by
     for pkg in packages:
@@ -250,7 +307,7 @@ def manifest_digest(manifest: Path) -> str:
     return hashlib.sha256(manifest.read_bytes()).hexdigest()
 
 
-def package(resources: Path, check_only: bool = False) -> list[str]:
+def package(resources: Path, check_only: bool = False, link_list: Path | None = None) -> list[str]:
     mapping = json.loads(MAPPING.read_text())
     check_lockfile(RESOLVED)
 
@@ -277,6 +334,8 @@ def package(resources: Path, check_only: bool = False) -> list[str]:
         )
 
     check_upstream_notices(mapping, check_pins_covered(mapping, RESOLVED))
+    if link_list is not None:
+        check_linked(mapping, RESOLVED, link_list)
 
     out = resources / DIRNAME
     planned: dict[str, bytes] = {}
@@ -320,9 +379,10 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__)
     ap.add_argument("resources", type=Path, help="the bundle's Contents/Resources directory")
     ap.add_argument("--check-only", action="store_true", help="validate inputs, write nothing")
+    ap.add_argument("--linked", type=Path, help="the app's Objects.LinkFileList: excluded packages must not be in it")
     args = ap.parse_args()
     try:
-        names = package(args.resources, args.check_only)
+        names = package(args.resources, args.check_only, args.linked)
     except NoticeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

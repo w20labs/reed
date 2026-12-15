@@ -564,5 +564,12 @@
       "notice": "",
       "why": "fiat, inside BoringSSL: not linked on Apple platforms (0 BoringSSL or fiat symbols in the release binary); swift-crypto uses CryptoKit there"
     }
+  ],
+  "vendored": [
+    {
+      "path": "checkout:Sparkle/Vendor",
+      "notice": "checkout:Sparkle/LICENSE",
+      "why": "bsdiff and ed25519: Sparkle's LICENSE carries both under EXTERNAL LICENSES"
+    }
   ]
 }

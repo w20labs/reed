@@ -137,6 +137,57 @@
             "rustfst"
           ],
           "sha256": "300a31d86c7c5d809f0adc00ef7d35259226acc7e412b9767cd3029a3395c50e"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/JapaneseG2P-LICENSE.md",
+          "dest": "FluidAudio-JapaneseG2P-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "cutlet",
+            "num2kana",
+            "UniDic Consortium"
+          ],
+          "sha256": "cb82031f608b056ffb378073d15fd840e070a1dd3063f8975556f9536d447103"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md",
+          "dest": "FluidAudio-KokoroAneSpanishFrenchG2P-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "ipa-dict",
+            "Copyright (c) 2016 dohliam"
+          ],
+          "sha256": "82b80894661fb61209fc39f91bb50b2ed5d0c8628f9d1460ccc853b8bcf12043"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/NOTICE",
+          "dest": "FluidAudio-KokoroANE-v3-NOTICE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "mattmireles/kokoro-coreml",
+            "Apache License 2.0"
+          ],
+          "sha256": "bd1d8a43ff19e060124063c53f9dcd315e4766a745157d87a51e67d9a0efd8e4"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/mattmireles-LICENSE",
+          "dest": "FluidAudio-KokoroANE-v3-mattmireles-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "Apache License",
+            "Version 2.0"
+          ],
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/conversion-LICENSE",
+          "dest": "FluidAudio-KokoroANE-v3-conversion-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "Apache License",
+            "Version 2.0"
+          ],
+          "sha256": "f29080b0389b53eb15c81fd882c3c71dcbf92b99c5d94ea51df9d7d877fd9fe4"
         }
       ]
     },
@@ -226,6 +277,29 @@
             "Version 2.0"
           ],
           "sha256": "f4e92c7fe2aa066e294c0da9d08683dc9fb741ee6e6debbfad99a0c96e07c1f2"
+        },
+        {
+          "source": "repo:legal/third-party/pocketfft-LICENSE.txt",
+          "dest": "mlx-swift-pocketfft-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "Max-Planck-Society",
+            "Peter Bell",
+            "Matteo Frigo",
+            "Massachusetts Institute of Technology"
+          ],
+          "sha256": "0f2da135cfe6dbaba76d51b03fc8a710bbf99391e590419992bbd10133997af5"
+        },
+        {
+          "source": "checkout:mlx-swift/ACKNOWLEDGMENTS.md",
+          "dest": "mlx-swift-ACKNOWLEDGMENTS.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "PocketFFT",
+            "metal-cpp",
+            "nlohmann json"
+          ],
+          "sha256": "e838112dc077cb9499d138903d05a6843a3bb66d9ad3fba8076ad5cb8332acfb"
         }
       ]
     },
@@ -450,5 +524,45 @@
     "mlx-swift-lm:MLXLMCommon",
     "swift-transformers:Tokenizers"
   ],
-  "manifest_digest": "def59a120024e4e33f25955909969de0722c7747044bdf9e44055612013b0510"
+  "manifest_digest": "def59a120024e4e33f25955909969de0722c7747044bdf9e44055612013b0510",
+  "excluded_notices": [
+    {
+      "source": "checkout:FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
+      "why": "covers only FluidAudio_LuxTtsG2pResources.bundle (GPL-3.0-or-later LuxTTS data), which build-app.sh never packages; LuxTTS's Swift code is FluidAudio's own Apache-2.0 (its notice says so)"
+    },
+    {
+      "source": "checkout:mlx-swift/Source/Cmlx/mlx/ACKNOWLEDGMENTS.md",
+      "why": "its third-party section is a subset of mlx-swift/ACKNOWLEDGMENTS.md, which is packaged"
+    },
+    {
+      "source": "checkout:mlx-swift/Source/Cmlx/mlx-c/ACKNOWLEDGMENTS.md",
+      "why": "contributor list only; no third-party licence"
+    },
+    {
+      "source": "checkout:mlx-swift-lm/ACKNOWLEDGMENTS.md",
+      "why": "contributor list only; no third-party licence"
+    }
+  ],
+  "vendored": [
+    {
+      "path": "checkout:Sparkle/Vendor",
+      "notice": "checkout:Sparkle/LICENSE",
+      "why": "bsdiff and ed25519: Sparkle's LICENSE carries both under EXTERNAL LICENSES"
+    },
+    {
+      "path": "checkout:mlx-swift/Source/Cmlx/mlx/mlx/3rdparty",
+      "notice": "repo:legal/third-party/pocketfft-LICENSE.txt",
+      "why": "pocketfft.h, linked (MLX FFT ops)"
+    },
+    {
+      "path": "checkout:mlx-swift/Source/Cmlx/json/include/nlohmann/thirdparty",
+      "notice": "checkout:mlx-swift/Source/Cmlx/json/LICENSE.MIT",
+      "why": "hedley: preprocessor macros only, no code in the binary; MIT under nlohmann json's licence"
+    },
+    {
+      "path": "checkout:swift-crypto/Sources/CCryptoBoringSSL/third_party",
+      "notice": "",
+      "why": "fiat, inside BoringSSL: not linked on Apple platforms (0 BoringSSL or fiat symbols in the release binary); swift-crypto uses CryptoKit there"
+    }
+  ]
 }

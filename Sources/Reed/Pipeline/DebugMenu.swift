@@ -43,7 +43,7 @@ struct DebugMenuSection: View {
 
     private var asrLine: String {
         let status = ModelStore.isSpeechModelReady ? "loaded" : (ModelStore.isSpeechModelInstalled ? "installed" : "not installed")
-        return "speech model - \(ModelStore.SpeechModel.name) (\(ParakeetFlag.variant)): \(status)"
+        return "speech model - Parakeet \(ParakeetFlag.variant): \(status)"
     }
 
     private var cleanupLine: String {

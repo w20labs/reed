@@ -129,4 +129,23 @@ final class SpeechModelUpgradeTests: XCTestCase {
         XCTAssertTrue(FileManager.default.fileExists(atPath: sibling.path), "only the legacy folder goes")
         XCTAssertFalse(defaults.bool(forKey: "parakeet.loaded.v3"))
     }
+
+    // MARK: - Launch decision (PR #32 review: a stranded legacy folder)
+
+    func testLaunchFinishesRemovingALegacyFolderLeftAfterTheSwap() {
+        // Quit (or a failed delete) after the swap: the new model is proven
+        // and running, the legacy folder is still there.
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.defaultVariant, legacyOnDisk: true),
+                       .finishRemovingLegacy)
+    }
+
+    func testLaunchUpgradesALegacyInstallAndOtherwiseDoesNothing() {
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.legacyVariant, legacyOnDisk: true), .upgrade)
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: nil, running: ParakeetFlag.defaultVariant, legacyOnDisk: false), .none)
+        // A pin is the user's: never upgraded, never cleaned.
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: ParakeetFlag.legacyVariant, running: ParakeetFlag.legacyVariant,
+                                                       legacyOnDisk: true), .none)
+        XCTAssertEqual(SpeechModelUpgrade.launchAction(pinned: ParakeetFlag.defaultVariant, running: ParakeetFlag.defaultVariant,
+                                                       legacyOnDisk: true), .none)
+    }
 }

@@ -55,6 +55,78 @@ def pin_digest(resolved: Path) -> str:
     return hashlib.sha256(json.dumps(pins).encode()).hexdigest()
 
 
+UPSTREAM_NOTICE_DIRS = ("ThirdPartyLicenses", "THIRD_PARTY_LICENSES", "third-party-licenses", "LICENSES")
+
+
+def check_lockfile(resolved: Path) -> None:
+    """Every pin names its remote repository. A local SwiftPM mirror rewrites
+    a pin to localSourceControl, which no other machine can resolve (PR #33
+    review: an HTTPS location under kind localSourceControl broke every build)."""
+    for pin in json.loads(resolved.read_text()).get("pins", []):
+        kind, location = pin.get("kind"), pin.get("location", "")
+        if kind != "remoteSourceControl" or not location.startswith("https://"):
+            raise NoticeError(
+                f"Package.resolved pin {pin.get('identity')!r} is {kind!r} at {location!r}: "
+                "commit the remote pin (kind remoteSourceControl, an https location), never a mirror's"
+            )
+
+
+VENDORED_DIRS = {"3rdparty", "third_party", "thirdparty", "third-party", "vendor", "vendored"}
+
+
+def _upstream_files(root: Path) -> list[Path]:
+    """Notice-bearing files a package declares: its licence folder, and a
+    NOTICE or ACKNOWLEDGMENTS file at any depth (MLX keeps pocketfft's licence
+    in mlx/ACKNOWLEDGMENTS.md, PR #33 review). Tests are not shipped."""
+    files = []
+    for f in root.rglob("*"):
+        if not f.is_file() or f.name.startswith("."):
+            continue
+        rel = f.relative_to(root).parts
+        if any(part in ("Tests", "tests", ".build") for part in rel):
+            continue
+        if rel[0] in UPSTREAM_NOTICE_DIRS or f.name.upper().startswith(("NOTICE", "ACKNOWLEDG")):
+            files.append(f)
+    return sorted(files)
+
+
+def _vendored_dirs(root: Path) -> list[Path]:
+    """Directories of third-party code vendored inside a package, whose
+    licence usually lives in the sources' own headers (pocketfft.h)."""
+    return sorted(d for d in root.rglob("*") if d.is_dir() and d.name.lower() in VENDORED_DIRS
+                  and not any(part in ("Tests", "tests", ".build") for part in d.relative_to(root).parts))
+
+
+def check_upstream_notices(mapping: dict) -> None:
+    """A mapped package's own notice list binds: every notice-bearing file it
+    ships, and every vendored third-party directory, is packaged or excluded
+    with a reason (PR #32 review: FluidAudio's JapaneseG2P notice; PR #33
+    review: pocketfft, vendored by MLX)."""
+    mapped = {n["source"] for c in mapping["components"] for n in c["notices"]}
+    waived = {}
+    for entry in mapping.get("excluded_notices", []):
+        if not entry.get("why"):
+            raise NoticeError(f"excluded notice {entry.get('source')!r} has no reason")
+        waived[entry["source"]] = entry["why"]
+    covered = {}
+    for entry in mapping.get("vendored", []):
+        by = entry.get("notice") or ""
+        if by not in mapped and not entry.get("why"):
+            raise NoticeError(f"vendored {entry.get('path')!r} names no packaged notice and no reason")
+        covered[entry["path"]] = by
+    packages = {src.split(":", 1)[1].split("/", 1)[0] for src in mapped if src.startswith("checkout:")}
+    for pkg in sorted(packages):
+        root = CHECKOUTS / pkg
+        for f in _upstream_files(root):
+            spec = f"checkout:{pkg}/{f.relative_to(root).as_posix()}"
+            if spec not in mapped and spec not in waived:
+                raise NoticeError(f"[{pkg}] upstream notice {spec} is neither packaged nor excluded with a reason")
+        for d in _vendored_dirs(root):
+            spec = f"checkout:{pkg}/{d.relative_to(root).as_posix()}"
+            if spec not in covered:
+                raise NoticeError(f"[{pkg}] vendored code {spec} is not mapped to the notice that covers it")
+
+
 def resolve_source(spec: str) -> Path:
     """`checkout:<path>` under .build/checkouts, `repo:<path>` under the repo."""
     kind, _, rel = spec.partition(":")
@@ -143,6 +215,7 @@ def manifest_digest(manifest: Path) -> str:
 
 def package(resources: Path, check_only: bool = False) -> list[str]:
     mapping = json.loads(MAPPING.read_text())
+    check_lockfile(RESOLVED)
 
     expected = mapping.get("pin_digest") or ""
     actual = pin_digest(RESOLVED)
@@ -165,6 +238,8 @@ def package(resources: Path, check_only: bool = False) -> list[str]:
             "scripts/build/third-party-notices.json, update manifest_digest, and "
             "re-run. `selection` in that file records the products reviewed."
         )
+
+    check_upstream_notices(mapping)
 
     out = resources / DIRNAME
     planned: dict[str, bytes] = {}

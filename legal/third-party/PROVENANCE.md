@@ -60,3 +60,12 @@ FluidAudio (from v0.18) also declares `LuxTtsG2pResources`, a resource bundle of
 GPL-3.0-or-later pronunciation data used only by its LuxTTS text-to-speech.
 Reed never calls it, and `build-app.sh` refuses to package that bundle; its
 notice is therefore not shipped.
+
+## pocketfft (vendored by MLX)
+
+MLX compiles `pocketfft.h` (BSD-3-Clause) into Reed for its FFT ops.
+`pocketfft-LICENSE.txt` is that header's licence comment copied verbatim from
+`Source/Cmlx/mlx/mlx/3rdparty/pocketfft.h` at mlx-swift
+`dc43e62d7055353c7f99fa071a4e71d29dfddc44` (0.31.4). The header names more
+holders than MLX's ACKNOWLEDGMENTS.md does, so the header is the authority.
+A changed mlx-swift pin fails the notice check until this copy is re-made.

@@ -37,7 +37,42 @@ final class CleanupGateCorrectionTests: XCTestCase {
                        .unlicensedDeletion)
     }
 
+    /// Review round 1 (PR #31): the new option said once more ELSEWHERE in
+    /// the output does not stand in for the one the edit deleted.
+    func testTheNewOptionKeptElsewhereDoesNotExcuseDeletingIt() {
+        for repair in [false, true] {
+            XCTAssertEqual(verdict("Go to London, no, to Paris. I was just in Paris.",
+                                   "Go to London. I was just in Paris.", repair: repair), .wrongOption)
+            // At the end of the input: the truncation rule, same reading.
+            XCTAssertEqual(verdict("No, Alice at noon. Bob, no, Alice at noon.",
+                                   "No, Alice at noon. Bob.", repair: repair), .truncation)
+        }
+    }
+
+    /// Review round 1: a marker word used literally is content. Deleting it
+    /// is never licensed, by the opener rule or by the repair hint.
+    func testLiteralMarkerWordsAtTheStartAreContent() {
+        for repair in [false, true] {
+            XCTAssertEqual(verdict("Wait for me at the door.", "For me at the door.", repair: repair), .unlicensedDeletion)
+            XCTAssertEqual(verdict("No, I don't think that's right.", "I don't think that's right.", repair: repair),
+                           .unlicensedDeletion)
+            XCTAssertEqual(verdict("I mean it when I say this matters.", "It when I say this matters.", repair: repair),
+                           .unlicensedDeletion)
+        }
+    }
+
     // MARK: - Correct resolutions still pass
+
+    /// Review round 1: "wait" governed by the word before it is the
+    /// abandoned option, not a second marker.
+    func testALiteralWaitBeforeTheMarkerIsTheAbandonedOption() {
+        for repair in [false, true] {
+            XCTAssertNil(verdict("Let's wait, no, go now.", "Let's go now.", repair: repair))
+            XCTAssertNil(verdict("Please wait, sorry, send the file.", "Please send the file.", repair: repair))
+            // A tied alignment can open the span at "we'll": still a correction.
+            XCTAssertNil(verdict("We'll wait for you, no, we'll leave now.", "We'll leave now.", repair: repair))
+        }
+    }
 
     func testCorrectResolutionsPass() {
         let fixes: [(String, String)] = [

@@ -74,11 +74,11 @@ enum CleanupGate {
         verdict(input: input, output: output, repairHint: repairHint).rejection
     }
 
-    private static let fillers: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "mm", "ah"]
+    static let fillers: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "mm", "ah"]
     /// Repeats of these collapse silently ("the the"); a repeat of anything
     /// else is emphasis and must survive. The one list, shared with the
     /// restart licence.
-    private static var functionWords: Set<String> { RestartLicence.functionWords }
+    static var functionWords: Set<String> { RestartLicence.functionWords }
     /// Repeated adjacent, these are stumbles, never emphasis.
     private static let auxiliaries: Set<String> = [
         "am", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did",
@@ -86,7 +86,7 @@ enum CleanupGate {
     ]
     /// Words that mark a spoken self-correction. Their presence licenses one
     /// structural deletion span even without the repair hint.
-    private static let markers: Set<String> = [
+    static let markers: Set<String> = [
         "sorry", "rather", "wait", "mean", "scratch", "actually", "no", "okay"
     ]
     /// Deleting one of these changes what the sentence obligates or denies.
@@ -170,16 +170,17 @@ enum CleanupGate {
             func record(licence: GateVerdict.Licence?, fault: GateVerdict.Fault?) {
                 deletions.append(.init(tokens: rawSpan, window: span, characters: characters, licence: licence, fault: fault))
             }
-            // A leading discourse opener ("so", "but", "okay so") may go.
-            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok) }) {
-                record(licence: .opener, fault: nil); continue
-            }
             // A correction is resolved by deleting the ABANDONED option. A
             // span taking the marker with the new option after it, or the
             // marker alone, keeps the wrong one (model bench, 2026-12-15:
             // "three, I mean four" → "three"; "Thursday, no wait, Friday" →
             // "Thursday, Friday").
             if keepsWrongOption(span, input: inTok, output: outTok, asides: asides) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
+            // A sentence-opening "no", or a marker word used literally ("Wait
+            // for me", "I mean it"), is content: no licence covers it (#31 review).
+            if leadsWithLiteral(span, inTok) { record(licence: nil, fault: .unlicensed); spanRejection = spanRejection ?? .unlicensedDeletion; continue }
+            // A leading discourse opener ("so", "but", "okay so") may go.
+            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok) }) { record(licence: .opener, fault: nil); continue }
             // The one restart rule (RestartLicence): shared with the rules
             // pass and seam assembly, so a restart the model deletes and a
             // restart the app collapses itself are the same thing.
@@ -246,51 +247,6 @@ enum CleanupGate {
     // swiftlint:enable cyclomatic_complexity
 
     // MARK: - Pieces
-
-    /// A marker is a correction cue only with something after it: a
-    /// trailing "No." is content ("Do it. No."). And "sorry" is a cue only
-    /// between two options: an apology is content ("I'm sorry, I can't make
-    /// it", "Sorry, I'm late", "really sorry about the delay" — field
-    /// 2026-10-07, the model deleted "I'm sorry" and the gate let it).
-    private static func isCue(_ i: Int, _ tokens: [String]) -> Bool {
-        guard markers.contains(tokens[i]), i < tokens.count - 1 else { return false }
-        // "I mean it…" opening a sentence corrects nothing: content.
-        if tokens[i] == "mean" { return i >= 2 && tokens[i - 1] == "i" }
-        guard tokens[i] == "sorry" else { return true }
-        return i > 0 && !apologyLeads.contains(tokens[i - 1]) && !apologyObjects.contains(tokens[i + 1])
-    }
-    /// Folded words that make the next "sorry" an apology ("I'm", "so", "we're").
-    private static let apologyLeads: Set<String> = [
-        "im", "am", "so", "very", "really", "truly", "terribly", "awfully", "were", "are", "is", "was",
-        "be", "been", "feel", "felt", "youre", "theyre", "hes", "shes", "its", "say"
-    ]
-    /// Words after "sorry" that make it an apology ("sorry for", "sorry about").
-    private static let apologyObjects: Set<String> = ["for", "about", "to", "that"]
-
-    /// A restart deletion reaching the end may only lose words kept
-    /// elsewhere: a window slid over an LCS tie always "re-speaks" its first
-    /// word, and "seven pm. Sorry, five pm." → "seven pm." lost the new
-    /// option (field 2026-10-06). Markers and fillers do not count.
-    private static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String]) -> Bool {
-        guard raw.contains(input.count - 1) else { return false }
-        let kept = Set(output)
-        return raw.contains { !kept.contains(input[$0]) && !isCue($0, input) && !fillers.contains(input[$0]) }
-    }
-
-    /// A span keeps a correction's wrong option when it drops content said
-    /// after its last marker that the output nowhere keeps (the new option),
-    /// or is only the marker, between two options. An aside (", I mean,")
-    /// is a filler, not a marker; "okay"/"actually" alone are not judged.
-    private static func keepsWrongOption(_ span: Range<Int>, input: [String], output: [String], asides: Set<Int>) -> Bool {
-        let cue = { (i: Int) in isCue(i, input) && !asides.contains(i) }
-        // A span reaching the end is the truncation rule's, as it always was.
-        guard span.upperBound < input.count, let last = span.last(where: cue) else { return false }
-        let kept = Set(output)
-        let incidental = { (i: Int) in cue(i) || fillers.contains(input[i]) || asides.contains(i) || functionWords.contains(input[i]) }
-        if span.contains(where: { $0 > last && !incidental($0) && !kept.contains(input[$0]) }) { return true }
-        return span.lowerBound > 0 && span.allSatisfy(incidental)
-            && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
-    }
 
     private static func rawTokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'")

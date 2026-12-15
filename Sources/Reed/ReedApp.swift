@@ -50,7 +50,7 @@ struct ReedApp: App {
                     // An install still on v3 moves to Ultra in the
                     // background; v3 serves until Ultra is swapped in.
                     SpeechModelUpgrade.runIfNeeded()
-                    if CleanupModelChoice.current == .qwen { Task { await MLXCleanup.shared.prepare() } }
+                    if CleanupModelChoice.current == .qwen, LocalCleanup.tier == .ai { Task { await MLXCleanup.shared.prepare() } }
                     // Existing installs carry ~600 MB of WhisperKit
                     // models nothing uses now — retired once, after
                     // Parakeet has proven to load, and logged.

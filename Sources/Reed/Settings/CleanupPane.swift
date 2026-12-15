@@ -11,6 +11,12 @@ extension SettingsView {
         SettingsPane(title: "Cleanup", hint: "Tidy up filler words and punctuation before dictation lands.") {
             CardGroup {
                 CleanupRow()
+                // The model choice (P19). Both models need macOS 26; older
+                // systems get the rules pass and CleanupRow says so.
+                if #available(macOS 26.0, *) {
+                    CardDivider()
+                    CleanupModelRow()
+                }
             }
         }
     }
@@ -50,6 +56,8 @@ struct CleanupRow: View {
     /// this view when Apple Intelligence changes in a different app.
     /// Refreshed on `didBecomeActiveNotification` below.
     @State private var availability: CleanupNudge
+    /// Qwen chosen: the Apple Intelligence nudge does not apply (P19).
+    @ObservedObject private var model = CleanupModelStatus.shared
 
     init() {
         if #available(macOS 26.0, *) {
@@ -67,6 +75,8 @@ struct CleanupRow: View {
                     .labelsHidden()
                     .onChange(of: enabled) { _, newValue in
                         LocalCleanup.setTier(newValue ? .ai : .off)
+                        // Qwen holds ~3 GB only while cleanup is on (P19).
+                        if model.choice == .qwen { model.choose(.qwen, load: newValue) }
                     }
             }
             aiNote
@@ -85,7 +95,7 @@ struct CleanupRow: View {
     // describes the checked behavior rather than flipping to "untouched"
     // when off — the checkbox itself already says that.
     private let caption = "Punctuation and filler-word fixes - never changes meaning. "
-        + "Uses on-device Apple Intelligence automatically when it's on."
+        + "Uses an on-device model whenever one can run."
 
     /// Same nudge as onboarding's On-device setup step
     /// (`OnDeviceSetupStep.cleanupFootnote`): macOS 26+ with Apple
@@ -103,6 +113,8 @@ struct CleanupRow: View {
             if #available(macOS 26.0, *) {
                 switch availability {
                 case .available, .preparing:
+                    EmptyView()
+                case .notEnabled where model.choice == .qwen:
                     EmptyView()
                 case .notEnabled:
                     HStack(spacing: SettingsSpace.sm) {

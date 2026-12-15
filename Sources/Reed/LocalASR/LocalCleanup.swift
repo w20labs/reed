@@ -61,8 +61,9 @@ enum LocalCleanup {
         case .basic:
             return Outcome(text: BasicCleanup.clean(text), path: .basic, reason: nil)
         case .ai:
-            guard #available(macOS 26.0, *), AICleanup.isAvailable else {
-                // Checkbox on, but Apple Intelligence is off or ineligible:
+            guard #available(macOS 26.0, *), appleServes || qwenServes else {
+                // Checkbox on, but no model can run: Apple Intelligence is
+                // off or ineligible and Qwen is not chosen and loaded.
                 // Settings › Cleanup carries the amber "not enabled" banner;
                 // dictations degrade to the rules pass, honestly labelled.
                 return Outcome(text: BasicCleanup.close(BasicCleanup.clean(text)),
@@ -84,6 +85,16 @@ enum LocalCleanup {
             // so it must never see that.
             return await aiOutcome(text)
         }
+    }
+
+    /// Qwen chosen and loaded: the model tier runs without Apple
+    /// Intelligence (P19). Test seams override both answers.
+    nonisolated(unsafe) static var qwenServesOverrideForTests: Bool?
+    nonisolated(unsafe) static var appleServesOverrideForTests: Bool?
+    @available(macOS 26.0, *)
+    static var appleServes: Bool { appleServesOverrideForTests ?? AICleanup.isAvailable }
+    static var qwenServes: Bool {
+        qwenServesOverrideForTests ?? (CleanupModelChoice.current == .qwen && QwenLoaded.value)
     }
 
     /// Aggregate wall-clock budget for the model across ONE dictation's

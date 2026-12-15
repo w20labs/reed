@@ -3,21 +3,7 @@ import MLX
 import MLXLLM
 import MLXLMCommon
 import Tokenizers
-
-/// Which model cleans dictations on the AI tier (trial, 2026-12-15).
-/// `qwen` = Qwen3.5-4B on the GPU through MLX, the cleanup model bench's
-/// winner (CleanupModelBenchTests: 66/78 vs Apple's 49/78); `apple` =
-/// Foundation Models, as before. Switch with
-///   defaults write com.local.reed reed.cleanupModel -string apple
-enum CleanupModelChoice: String {
-    case qwen = "qwen35-4b"
-    case apple
-
-    static let key = "reed.cleanupModel"
-    static var current: CleanupModelChoice {
-        UserDefaults.standard.string(forKey: key).flatMap(CleanupModelChoice.init(rawValue:)) ?? .qwen
-    }
-}
+import os
 
 /// Qwen3.5-4B (4-bit MLX) as the cleanup model. Same prompts, same chunks,
 /// same gate as Apple's model: only the call that turns a chunk into a
@@ -38,6 +24,8 @@ actor MLXCleanup {
         ("tokenizer_config.json", 1139), ("chat_template.jinja", 7756), ("model.safetensors", 3_034_300_695)
     ]
 
+    static let totalBytes = Int64(files.reduce(0) { $0 + $1.bytes })
+
     static var directory: URL {
         FileManager.default.urls(for: .applicationSupportDirectory, in: .userDomainMask)[0]
             .appending(path: "Reed/CleanupModels/qwen3.5-4b-4bit-\(revision.prefix(8))", directoryHint: .isDirectory)
@@ -46,26 +34,70 @@ actor MLXCleanup {
     private let log = Log(category: "cleanup-mlx")
     private var container: ModelContainer?
     private var preparing: Task<Void, Never>?
+    /// Bumped by `unload`: a load that started before it must not install
+    /// its model afterwards (the user switched to Apple's model mid-load).
+    private var generation = 0
+
+    /// Every file present at its pinned size.
+    static var isDownloaded: Bool {
+        files.allSatisfy { file in
+            (try? FileManager.default.attributesOfItem(atPath: directory.appending(path: file.name).path)[.size] as? Int) == file.bytes
+        }
+    }
 
     /// Download (once) and load, in the background. Cheap when already
     /// loaded or under way.
     func prepare() {
         guard container == nil, preparing == nil else { return }
+        let started = generation
         preparing = Task {
             let start = Date()
             do {
                 try await Self.download()
+                await Self.publish(.loading)
                 // Keep MLX's buffer cache small: the app sits beside whatever
                 // the user is working in.
                 MLX.GPU.set(cacheLimit: 256 * 1024 * 1024)
                 let loaded = try await LLMModelFactory.shared.loadContainer(from: Self.directory, using: TransformersTokenizerLoader())
+                guard started == generation else { return }
                 container = loaded
+                QwenLoaded.set(true)
+                await Self.publish(.ready)
                 log.notice(String(format: "qwen3.5-4b ready in %.1fs", Date().timeIntervalSince(start)))
+                // The first generation compiles its GPU kernels (~2 s): pay it
+                // now, not on the user's first dictation.
+                _ = try? await Self.generate(loaded, instructions: "Repeat the text.", user: "warm up", budget: 4)
             } catch {
+                guard started == generation else { return }
+                await Self.publish(.failed)
                 log.notice("qwen3.5-4b unavailable: \(error.localizedDescription)")
             }
-            preparing = nil
+            if started == generation { preparing = nil }
         }
+    }
+
+    /// Frees the model (the user chose Apple's model). Files stay on disk.
+    func unload() async {
+        generation += 1
+        preparing?.cancel()
+        preparing = nil
+        container = nil
+        QwenLoaded.set(false)
+        MLX.GPU.clearCache()
+        await Self.publish(Self.isDownloaded ? .downloaded : .absent)
+        log.notice("qwen3.5-4b unloaded")
+    }
+
+    /// Unloads, then deletes the download.
+    func removeDownload() async {
+        await unload()
+        try? FileManager.default.removeItem(at: Self.directory)
+        await Self.publish(.absent)
+        log.notice("qwen3.5-4b download removed")
+    }
+
+    private static func publish(_ phase: QwenPhase) async {
+        await MainActor.run { CleanupModelStatus.shared.phase = phase }
     }
 
     /// Whether the model is loaded, waiting for a load under way (the bench).
@@ -114,15 +146,30 @@ actor MLXCleanup {
     }
 
     /// Fetch whatever is missing or the wrong size, file by file, from the
-    /// pinned revision (huggingface.co and its CDN pass the network gate).
+    /// pinned revision (huggingface.co and its CDN pass the network gate),
+    /// publishing progress for Settings twice a second.
     private static func download() async throws {
         let fm = FileManager.default
         try fm.createDirectory(at: directory, withIntermediateDirectories: true)
+        let total = totalBytes
+        var done: Int64 = 0
         for file in files {
             let target = directory.appending(path: file.name)
-            if (try? fm.attributesOfItem(atPath: target.path)[.size] as? Int) == file.bytes { continue }
+            if (try? fm.attributesOfItem(atPath: target.path)[.size] as? Int) == file.bytes {
+                done += Int64(file.bytes)
+                continue
+            }
             let url = URL(string: "https://huggingface.co/\(repo)/resolve/\(revision)/\(file.name)")!
-            let (temporary, response) = try await URLSession.shared.download(from: url)
+            let capture = TaskCapture()
+            let base = done
+            let ticker = Task {
+                while !Task.isCancelled {
+                    await publish(.downloading(received: base + capture.received, total: total))
+                    try? await Task.sleep(for: .milliseconds(500))
+                }
+            }
+            defer { ticker.cancel() }
+            let (temporary, response) = try await URLSession.shared.download(from: url, delegate: capture)
             let size = (try? fm.attributesOfItem(atPath: temporary.path)[.size] as? Int) ?? -1
             guard (response as? HTTPURLResponse)?.statusCode == 200, size == file.bytes else {
                 try? fm.removeItem(at: temporary)
@@ -130,7 +177,17 @@ actor MLXCleanup {
             }
             try? fm.removeItem(at: target)
             try fm.moveItem(at: temporary, to: target)
+            done += Int64(file.bytes)
         }
+    }
+}
+
+/// Hands the download's task to the progress ticker.
+private final class TaskCapture: NSObject, URLSessionTaskDelegate, Sendable {
+    private let task = OSAllocatedUnfairLock<URLSessionTask?>(initialState: nil)
+    var received: Int64 { task.withLock { $0?.countOfBytesReceived ?? 0 } }
+    func urlSession(_ session: URLSession, didCreateTask task: URLSessionTask) {
+        self.task.withLock { $0 = task }
     }
 }
 

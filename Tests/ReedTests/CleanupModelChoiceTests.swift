@@ -45,6 +45,16 @@ final class CleanupModelChoiceTests: XCTestCase {
                        CleanupModelChoice.defaultChoice(physicalMemory: ProcessInfo.processInfo.physicalMemory))
     }
 
+    /// A fresh install (no tier stored, read as `.basic`) never downloads
+    /// at launch: onboarding's Cleanup step starts it, in view.
+    func testLaunchLoadsQwenOnlyForAnInstallWithCleanupOn() {
+        UserDefaults.standard.removeObject(forKey: LocalCleanup.tierKey)
+        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: LocalCleanup.tier), "fresh install")
+        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: .off))
+        XCTAssertFalse(CleanupModelChoice.loadsAtLaunch(choice: .apple, tier: .ai))
+        XCTAssertTrue(CleanupModelChoice.loadsAtLaunch(choice: .qwen, tier: .ai))
+    }
+
     func testQwenServesOnlyWhenChosenAndLoaded() {
         QwenLoaded.set(true)
         UserDefaults.standard.set("apple", forKey: CleanupModelChoice.key)

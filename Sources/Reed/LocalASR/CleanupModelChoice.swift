@@ -20,6 +20,14 @@ enum CleanupModelChoice: String, CaseIterable {
             ?? defaultChoice(physicalMemory: ProcessInfo.processInfo.physicalMemory)
     }
 
+    /// Whether launch loads Qwen. Only for an install that already turned
+    /// cleanup on: a fresh install has no tier yet (it reads as `.basic`),
+    /// so Qwen's 3.1 GB download starts in onboarding's Cleanup step, where
+    /// the user sees it and can pick Apple's model instead.
+    static func loadsAtLaunch(choice: CleanupModelChoice, tier: LocalCleanupTier) -> Bool {
+        choice == .qwen && tier == .ai
+    }
+
     static func defaultChoice(physicalMemory: UInt64) -> CleanupModelChoice {
         physicalMemory >= qwenDefaultMemory ? .qwen : .apple
     }

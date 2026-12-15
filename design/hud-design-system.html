@@ -850,7 +850,7 @@
   <div class="authgrid" style="margin-top:13px;">
     <div class="authcard" style="width:560px;"><div class="cap2">6 · Apple Intelligence off &#8212; asked here, while the model downloads</div>
       <div class="ctnudge" style="margin-top:0;"><span class="bd"><svg viewBox="0 0 24 24" fill="none" stroke="currentColor" stroke-width="1.7"><circle cx="12" cy="12" r="9"/><path d="M12 11v5M12 7.5h.01"/></svg></span><span>Apple Intelligence is off. Turn it on while this downloads and Reed will use it for cleanup.</span><span class="sbtn" style="margin-left:auto;flex:none;">Turn on&#8230;</span></div>
-      <div class="note" style="margin-top:8px;">Under the model card on macOS&nbsp;26 and later. Nothing shows while Apple Intelligence is on or still preparing; cleanup uses the rules pass meanwhile.</div>
+      <div class="note" style="margin-top:8px;">Under the model card on macOS&nbsp;26 and later. Nothing shows while Apple Intelligence is on or still preparing; cleanup uses the rules pass meanwhile. Nothing shows either when Qwen will be the cleanup model (16&nbsp;GB or more, P19): it runs without Apple Intelligence.</div>
     </div>
     <div class="authcard" style="width:420px;"><div class="cap2">7 · macOS &lt; 26 &#8212; an info line, nothing to turn on</div>
       <div style="font-size:12.5px;color:var(--slate);line-height:1.45;">On-device AI cleanup needs macOS 26 - filler words and punctuation still get cleaned up, just without it.</div>
@@ -868,7 +868,7 @@
 
 
   <h3 style="margin-top:22px;">Onboarding · Cleanup <span style="font-weight:400;color:var(--slate)">— after Speech model · never blocking</span></h3>
-  <p class="note" style="max-width:860px;margin-bottom:10px;">Its own step. One switch, the same control as Settings → Cleanup, so the two can never disagree; the before/after pair is the whole explanation. <b>On by default</b>, and it writes an explicit <code>ai</code> or <code>off</code>: that is what retires the orphaned <code>basic</code> tier, which used to be every fresh install&#8217;s state and which the Settings checkbox could not draw.</p>
+  <p class="note" style="max-width:860px;margin-bottom:10px;">Its own step. One switch and the cleanup model, the same controls and words as Settings → Cleanup, so the two can never disagree (the model card is macOS&nbsp;26 and later). Qwen&#8217;s download starts here, in view, never at first launch; this is the default on a Mac with 16&nbsp;GB or more (P19); the before/after pair is the whole explanation. <b>On by default</b>, and it writes an explicit <code>ai</code> or <code>off</code>: that is what retires the orphaned <code>basic</code> tier, which used to be every fresh install&#8217;s state and which the Settings checkbox could not draw.</p>
   <div class="swin ob">
     <div class="stbar"><div class="tl"><i></i><i></i><i></i></div><span class="tt">Set up Reed</span></div>
     <div class="obsplit">
@@ -892,18 +892,22 @@
             <div class="qopt on" style="align-items:center;"><span class="ck">✓</span><div class="grow"><div class="qt">Clean up what I say</div><div class="qd">Drops filler words, fixes punctuation and capitals. Never changes your meaning.</div></div></div>
           </div>
           <div class="obcard" style="text-align:left;margin-top:12px;">
+            <div style="display:flex;align-items:center;gap:12px;"><div class="grow"><div class="qt" style="font-size:13.5px;font-weight:600;">Cleanup model</div><div class="qd" style="font-size:12px;color:var(--slate);margin-top:2px;">Better with corrections and false starts. 3.1&nbsp;GB download, about 3&nbsp;GB of memory while in use.</div></div><span class="spick">Qwen 3.5 (4B)<span class="cv">&#9662;</span></span></div>
+            <div style="font-size:12px;color:var(--slate);margin-top:10px;">Downloading &#8212; 0.4 of 3.1&nbsp;GB. Until it&#8217;s ready, Reed cleans dictations as before.</div><div style="height:4px;border-radius:2px;background:#e7e8ea;margin-top:6px;"><div style="width:13%;height:4px;border-radius:2px;background:var(--ink);"></div></div>
+          </div>
+          <div class="obcard" style="text-align:left;margin-top:12px;">
             <div class="md" style="font-family:var(--mono);font-size:10px;letter-spacing:.08em;">BEFORE</div>
             <div style="font-size:13px;color:var(--slate);margin-top:3px;">so um i think we should ship it on friday i mean if the tests pass</div>
             <div class="md" style="font-family:var(--mono);font-size:10px;letter-spacing:.08em;margin-top:10px;">AFTER</div>
             <div style="font-size:13px;color:var(--ink);margin-top:3px;">I think we should ship it on Friday, if the tests pass.</div>
           </div>
-          <div class="md" style="margin-top:14px;">Apple Intelligence is on, so cleanup runs on the on-device model.</div>
+          <div class="md" style="margin-top:14px;">Qwen runs on this Mac, so Apple Intelligence isn&#8217;t needed. You can switch models any time in Settings &#8250; Cleanup.</div>
         </div>
         <div class="obfoot"><span class="obback">← Back</span><span class="obcont">Continue</span></div>
       </div>
     </div>
   </div>
-  <h3 style="margin-top:18px;font-size:13px;color:var(--slate);font-weight:500;">Onboarding · Cleanup · Apple Intelligence still off</h3>
+  <h3 style="margin-top:18px;font-size:13px;color:var(--slate);font-weight:500;">Onboarding · Cleanup · Apple Intelligence chosen, still off <span style="font-weight:400">— under 16&nbsp;GB, or picked by the user</span></h3>
   <div class="swin ob">
     <div class="stbar"><div class="tl"><i></i><i></i><i></i></div><span class="tt">Set up Reed</span></div>
     <div class="obsplit">
@@ -925,6 +929,9 @@
           <div class="osub">Reed can drop the “um”s and fix punctuation before the text lands. It never changes your meaning.</div>
           <div class="obcard" style="text-align:left;">
             <div class="qopt on" style="align-items:center;"><span class="ck">✓</span><div class="grow"><div class="qt">Clean up what I say</div><div class="qd">Drops filler words, fixes punctuation and capitals. Never changes your meaning.</div></div></div>
+          </div>
+          <div class="obcard" style="text-align:left;margin-top:12px;">
+            <div style="display:flex;align-items:center;gap:12px;"><div class="grow"><div class="qt" style="font-size:13.5px;font-weight:600;">Cleanup model</div><div class="qd" style="font-size:12px;color:var(--slate);margin-top:2px;">Built into macOS &#8212; nothing to download.</div></div><span class="spick">Apple Intelligence<span class="cv">&#9662;</span></span></div>
           </div>
           <div class="obcard" style="text-align:left;margin-top:12px;">
             <div class="md" style="font-family:var(--mono);font-size:10px;letter-spacing:.08em;">BEFORE</div>
@@ -975,6 +982,7 @@
     </div>
   </div>
   <div style="max-width:760px;margin-top:14px;">
+<div style="display:flex;gap:14px;padding:6px 0;border-top:1px solid var(--hair);"><div style="font-family:var(--mono);font-size:10.5px;color:var(--slate);width:230px;flex:none;padding-top:1px;">the model (P19)</div><div style="font-size:13px;color:var(--ink2);">Qwen 3.5 (4B) by default with 16&nbsp;GB of memory or more, Apple Intelligence below that. Arriving here with cleanup on starts Qwen&#8217;s download; unchecking, or picking Apple Intelligence, stops it. With Qwen chosen there is no Apple Intelligence nudge, here or on the Speech model step.</div></div>
 <div style="display:flex;gap:14px;padding:6px 0;border-top:1px solid var(--hair);"><div style="font-family:var(--mono);font-size:10.5px;color:var(--slate);width:230px;flex:none;padding-top:1px;">the check runs earlier</div><div style="font-size:13px;color:var(--ink2);">Apple Intelligence is tested on the <b>Speech model</b> step, not here — that is the one stretch of onboarding with minutes of dead time, so the trip to System&nbsp;Settings is paid while the model downloads. By the time this step appears the user is usually back and it reads as available</div></div>
 <div style="display:flex;gap:14px;padding:6px 0;border-top:1px solid var(--hair);"><div style="font-family:var(--mono);font-size:10.5px;color:var(--slate);width:230px;flex:none;padding-top:1px;">where it is switched on</div><div style="font-size:13px;color:var(--ink2);"><b>In Reed, always.</b> System&nbsp;Settings only ever turns on Apple&nbsp;Intelligence (or runs Software Update); it never turns on Reed&#8217;s cleanup</div></div>
 <div style="display:flex;gap:14px;padding:6px 0;border-top:1px solid var(--hair);"><div style="font-family:var(--mono);font-size:10.5px;color:var(--slate);width:230px;flex:none;padding-top:1px;">macOS &lt; 26</div><div style="font-size:13px;color:var(--ink2);">The step still appears — the on/off choice is real on every macOS, and a step that vanishes per-machine makes the sidebar count differ between Macs. The banner names the version and offers <b>Update macOS…</b>. It says cleanup is <em>running on rules</em>, not that it is broken: <code>BasicCleanup</code> genuinely cleans filler words and punctuation there, and claiming otherwise would be a false claim made to sell an upgrade</div></div>
@@ -1764,7 +1772,7 @@ window.addEventListener('hashchange', () => showSeg(location.hash.slice(1), fals
 // Proposals has no review controls and always reads as not reviewed. A stored record counts only with this exact revision, a boolean
 // done and a numeric timestamp; anything else (older content, invalid JSON,
 // done: "false") reads as not yet reviewed.
-const REVIEW_REVISION = {system: '2026-09-21', onboarding: '2026-09-22', using: '2026-12-15', settings: '2026-12-15', errors: '2026-10-11'};
+const REVIEW_REVISION = {system: '2026-09-21', onboarding: '2026-12-15', using: '2026-12-15', settings: '2026-12-15', errors: '2026-10-11'};
 function reviewable(id){ return Object.prototype.hasOwnProperty.call(REVIEW_REVISION, id); }
 function reviewState(id){
   if (!reviewable(id)) return null;

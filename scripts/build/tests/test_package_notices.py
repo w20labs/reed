@@ -253,6 +253,42 @@ class NoticePackagerTests(unittest.TestCase):
         with self.assertRaisesRegex(self.pn.NoticeError, "names no packaged notice"):
             self.package()
 
+    def test_a_licence_file_in_a_module_or_a_nested_licence_folder_blocks_packaging(self):
+        # PR #32/#33 review round 2: both passed while a NOTICE.md beside them failed.
+        (self.checkouts / "libalpha/Sources/NewModule").mkdir(parents=True)
+        (self.checkouts / "libalpha/Sources/NewModule/LICENSE.md").write_text("MIT, ported\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "Sources/NewModule/LICENSE.md"):
+            self.package()
+        (self.checkouts / "libalpha/Sources/NewModule/LICENSE.md").unlink()
+        (self.checkouts / "libalpha/Sources/NewModule/ThirdPartyLicenses").mkdir()
+        (self.checkouts / "libalpha/Sources/NewModule/ThirdPartyLicenses/g2p.md").write_text("MIT\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "NewModule/ThirdPartyLicenses/g2p.md"):
+            self.package()
+
+    def test_every_pinned_package_needs_a_component_or_a_reasoned_exclusion(self):
+        # PR #32/#33 review round 2: deleting a component deleted its package
+        # from the check. The package set comes from the lockfile.
+        data = json.loads(self.resolved.read_text())
+        data["pins"].append({"identity": "libbeta", "kind": "remoteSourceControl",
+                             "location": "https://example.com/libbeta.git", "state": {"revision": "b" * 40}})
+        self.resolved.write_text(json.dumps(data))
+        self.sync_digest()
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libbeta'.*no component"):
+            self.package()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": ""}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+        self.mapping["excluded_packages"][0]["why"] = "build tool, not linked"
+        self.save_mapping()
+        self.package()
+
+    def test_removing_a_component_does_not_remove_its_package_from_the_check(self):
+        self.mapping["components"] = []
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libalpha'.*no component"):
+            self.package()
+
     def test_tests_folders_are_not_shipped_so_not_checked(self):
         (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)
         (self.checkouts / "libalpha/Tests/vendor/NOTICE").write_text("x\n")

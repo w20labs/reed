@@ -74,18 +74,23 @@ def check_lockfile(resolved: Path) -> None:
 VENDORED_DIRS = {"3rdparty", "third_party", "thirdparty", "third-party", "vendor", "vendored"}
 
 
+NOTICE_PREFIXES = ("LICENSE", "LICENCE", "COPYING", "COPYRIGHT", "NOTICE", "ACKNOWLEDG")
+
+
 def _upstream_files(root: Path) -> list[Path]:
-    """Notice-bearing files a package declares: its licence folder, and a
-    NOTICE or ACKNOWLEDGMENTS file at any depth (MLX keeps pocketfft's licence
-    in mlx/ACKNOWLEDGMENTS.md, PR #33 review). Tests are not shipped."""
+    """Notice-bearing files a package declares, at any depth: a licence,
+    copying, notice or acknowledgements file (MLX keeps pocketfft's licence in
+    mlx/ACKNOWLEDGMENTS.md, PR #33 review), and everything in a licence folder
+    (PR #32 review round 2: Sources/NewModule/LICENSE.md and a nested
+    ThirdPartyLicenses folder passed). Tests are not shipped."""
     files = []
     for f in root.rglob("*"):
         if not f.is_file() or f.name.startswith("."):
             continue
         rel = f.relative_to(root).parts
-        if any(part in ("Tests", "tests", ".build") for part in rel):
+        if any(part in ("Tests", "tests", ".build", ".git") for part in rel):
             continue
-        if rel[0] in UPSTREAM_NOTICE_DIRS or f.name.upper().startswith(("NOTICE", "ACKNOWLEDG")):
+        if any(part in UPSTREAM_NOTICE_DIRS for part in rel[:-1]) or f.name.upper().startswith(NOTICE_PREFIXES):
             files.append(f)
     return sorted(files)
 
@@ -97,7 +102,38 @@ def _vendored_dirs(root: Path) -> list[Path]:
                   and not any(part in ("Tests", "tests", ".build") for part in d.relative_to(root).parts))
 
 
-def check_upstream_notices(mapping: dict) -> None:
+def checkout_name(pin: dict) -> str:
+    """The .build/checkouts folder SwiftPM gives a pin: its repository's name."""
+    name = pin.get("location", "").rstrip("/").rsplit("/", 1)[-1]
+    return name[:-4] if name.endswith(".git") else name
+
+
+def check_pins_covered(mapping: dict, resolved: Path) -> list[str]:
+    """Every pin in Package.resolved is a mapped component (by revision) or an
+    excluded package with a reason. The set comes from the lockfile, never
+    from the mapping: a component deleted from the mapping must not delete
+    its package from the check (PR #32/#33 review round 2: removing
+    swift-numerics' component still packaged). Returns the checkout folders
+    of the shipped pins, for the upstream-notice scan."""
+    mapped = {c.get("pin") for c in mapping["components"]}
+    excluded = {}
+    for entry in mapping.get("excluded_packages", []):
+        if not entry.get("why"):
+            raise NoticeError(f"excluded package {entry.get('identity')!r} has no reason")
+        excluded[entry["identity"]] = entry["why"]
+    shipped = []
+    for pin in json.loads(resolved.read_text()).get("pins", []):
+        identity, revision = pin.get("identity"), (pin.get("state") or {}).get("revision")
+        if identity in excluded:
+            continue
+        if revision not in mapped:
+            raise NoticeError(f"Package.resolved pin {identity!r} ({revision}) has no component in the notice mapping "
+                              "and is not an excluded package with a reason")
+        shipped.append(checkout_name(pin))
+    return sorted(shipped)
+
+
+def check_upstream_notices(mapping: dict, packages: list[str]) -> None:
     """A mapped package's own notice list binds: every notice-bearing file it
     ships, and every vendored third-party directory, is packaged or excluded
     with a reason (PR #32 review: FluidAudio's JapaneseG2P notice; PR #33
@@ -114,9 +150,10 @@ def check_upstream_notices(mapping: dict) -> None:
         if by not in mapped and not entry.get("why"):
             raise NoticeError(f"vendored {entry.get('path')!r} names no packaged notice and no reason")
         covered[entry["path"]] = by
-    packages = {src.split(":", 1)[1].split("/", 1)[0] for src in mapped if src.startswith("checkout:")}
-    for pkg in sorted(packages):
+    for pkg in packages:
         root = CHECKOUTS / pkg
+        if not root.is_dir():
+            raise NoticeError(f"[{pkg}] checkout {root} is missing: resolve packages before packaging")
         for f in _upstream_files(root):
             spec = f"checkout:{pkg}/{f.relative_to(root).as_posix()}"
             if spec not in mapped and spec not in waived:
@@ -239,7 +276,7 @@ def package(resources: Path, check_only: bool = False) -> list[str]:
             "re-run. `selection` in that file records the products reviewed."
         )
 
-    check_upstream_notices(mapping)
+    check_upstream_notices(mapping, check_pins_covered(mapping, RESOLVED))
 
     out = resources / DIRNAME
     planned: dict[str, bytes] = {}

@@ -244,6 +244,10 @@
     {
       "source": "checkout:FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
       "why": "covers only FluidAudio_LuxTtsG2pResources.bundle (GPL-3.0-or-later LuxTTS data), which build-app.sh never packages; LuxTTS's Swift code is FluidAudio's own Apache-2.0 (its notice says so)"
+    },
+    {
+      "source": "checkout:Sparkle/Vendor/ed25519-sparkle/license.txt",
+      "why": "the same Ed25519 licence text (Orson Peters, 2015) is reproduced in Sparkle's LICENSE under EXTERNAL LICENSES, which ships"
     }
   ],
   "vendored": [
@@ -252,5 +256,6 @@
       "notice": "checkout:Sparkle/LICENSE",
       "why": "bsdiff and ed25519: Sparkle's LICENSE carries both under EXTERNAL LICENSES"
     }
-  ]
+  ],
+  "excluded_packages": []
 }

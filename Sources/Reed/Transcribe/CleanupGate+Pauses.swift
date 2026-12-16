@@ -10,14 +10,19 @@ extension CleanupGate {
     /// both ways: a strict check takes it as a sentence end, and choosing
     /// between readings of a tied deletion lets it agree with either.
     static let maybeStop: Character = "\u{2024}"
+    /// Titles: before a capitalised word that is no marker or opener, a
+    /// name follows and the period ends nothing ("Ask Dr. Lee by noon",
+    /// round 12). Initials read the same way ("J. Smith"; not "I.").
+    static let titles: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs"
+    ]
     /// Abbreviations whose period is such a period. Single
     /// letters and digits read the same way ("U.S.", "I.", "5.").
-    static let abbreviations: Set<String> = [
-        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs",
+    static let abbreviations: Set<String> = titles.union([
         "ft", "inc", "ltd", "co", "corp", "jr", "sr", "dept", "approx", "est", "fig", "etc", "ave", "rd", "blvd",
         "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
         "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun"
-    ]
+    ])
 
     /// Token indices followed by a spoken pause in the transcript (a comma,
     /// semicolon or sentence end), by the mark: "no, one pill" is a marker,
@@ -52,7 +57,17 @@ extension CleanupGate {
             // sentence wherever another word follows; at the end it does. No
             // guess from the next word's case (rounds 7–11).
             let folded = tokens[i].text
-            if mark == ".", abbreviations.contains(folded) || folded.count == 1, i + 1 < tokens.count { mark = maybeStop }
+            if mark == ".", abbreviations.contains(folded) || folded.count == 1, i + 1 < tokens.count {
+                // An initial stands alone: the "m" of "p.m." or the "s" of
+                // "U.S." is no initial (round 10, "p.m. On second thought").
+                let start = tokens[i].characters.lowerBound
+                let dotted = start > text.startIndex && text[text.index(before: start)] == "."
+                let initial = folded.count == 1 && folded != "i" && folded.first?.isLetter == true && !dotted
+                let next = tokens[i + 1], named = titles.contains(folded) || initial
+                let name = text[next.characters].first?.isUppercase == true && !markers.contains(next.text) && !openers.contains(next.text)
+                if named && name { continue }
+                mark = maybeStop
+            }
             result[i] = mark
         }
         return result

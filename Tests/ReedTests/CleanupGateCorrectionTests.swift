@@ -208,7 +208,10 @@ final class CleanupGateCorrectionTests: XCTestCase {
                                 // Round 11: capitals inside names.
                                 ("Ask Acme Inc. Support, no, Acme Inc. Sales about the report.", "Ask Acme Inc. Sales about the report."),
                                 ("Call I. Smith, no, I. Jones.", "Call I. Jones."),
-                                ("Call Dr. Sorry, no, Dr. Sorry about the report.", "Call Dr. Sorry about the report.")]
+                                ("Call Dr. Sorry, no, Dr. Sorry about the report.", "Call Dr. Sorry about the report."),
+                                // Round 12: a title inside an untied deletion; a marker's own stop.
+                                ("Ask Dr. Lee for feedback, call Bob, no, ask Dr. Lee by noon.", "Ask Dr. Lee for feedback by noon."),
+                                ("Call J. Smith, no. J. Jones before lunch.", "Call J. Jones before lunch.")]
             + ["Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec"].map { (month: String) in
                 ("Meet on \(month). 5, no, \(month). 12 near the office.", "Meet on \(month). 12 near the office.")
             } as [(String, String)] {

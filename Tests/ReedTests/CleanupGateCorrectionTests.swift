@@ -110,6 +110,13 @@ final class CleanupGateCorrectionTests: XCTestCase {
     func testANearbyMentionDoesNotStandInForTheNewOption() {
         for repair in [false, true] {
             XCTAssertNotNil(verdict("Add Bob, no, Alice, and call Alice.", "Call Alice.", repair: repair))
+            // Round 5: a later sentence's "Alice" does not keep this one's.
+            XCTAssertNotNil(verdict("Call Bob, no, call Alice. And Alice will be at the desk.",
+                                    "Call. And Alice will be at the desk.", repair: repair))
+            // Round 5: a word another deletion removed is not a kept frame.
+            XCTAssertNotNil(verdict("Alice, no, Carol said to call Bob, no, Alice, before noon.",
+                                    "Carol said to call before noon.", repair: repair))
+            XCTAssertNotNil(verdict("Call Bob, no, Alice, Alice and Dana, no, Erin.", "Call Dana.", repair: repair))
             // The old option's own words are deleted too: not a kept frame.
             XCTAssertNotNil(verdict("Leave it in the box, no, on the box until Friday.", "Leave it until Friday.", repair: repair))
             XCTAssertNotNil(verdict("Alice is waiting, so send the file to Bob, no, send the file to Alice before noon.",

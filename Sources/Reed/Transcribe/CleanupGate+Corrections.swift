@@ -75,11 +75,12 @@ extension CleanupGate {
     /// elsewhere: a window slid over an LCS tie always "re-speaks" its first
     /// word, and "seven pm. Sorry, five pm." → "seven pm." lost the new
     /// option (field 2026-10-06). Markers and fillers do not count.
-    static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String], pauses: [Int: Character]) -> Bool {
+    static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String], pauses: [Int: Character],
+                                    deleted: [Range<Int>]) -> Bool {
         guard raw.contains(input.count - 1) else { return false }
         let cue = { (i: Int) in isCue(i, input, pauses: pauses) }
         if raw.contains(where: cue) {
-            return dropsNewOption(raw, input: input, cue: cue, skip: { fillers.contains(input[$0]) }, pauses: pauses)
+            return dropsNewOption(raw, input: input, cue: cue, skip: { fillers.contains(input[$0]) }, around: (pauses, deleted))
         }
         let kept = Set(output)
         return raw.contains { !kept.contains(input[$0]) && !cue($0) && !fillers.contains(input[$0]) }
@@ -89,14 +90,15 @@ extension CleanupGate {
     /// option (words said after its last marker), or is only the marker,
     /// between two options. An aside (", I mean,") is a filler, not a
     /// marker; "okay"/"actually" alone are not judged.
-    static func keepsWrongOption(_ span: Range<Int>, input: [String], asides: Set<Int>, pauses: [Int: Character]) -> Bool {
+    static func keepsWrongOption(_ span: Range<Int>, input: [String], asides: Set<Int>, pauses: [Int: Character],
+                                 deleted: [Range<Int>]) -> Bool {
         let cue = { (i: Int) in isCue(i, input, pauses: pauses) && !asides.contains(i) }
         // A span reaching the end is the truncation rule's, as it always was.
         guard span.upperBound < input.count, span.contains(where: cue) else { return false }
         // Openers and markers alone at the start are the opener rule's ("okay so").
         if span.lowerBound == 0, span.allSatisfy({ openers.contains(input[$0]) || cue($0) }) { return false }
         let skip = { (i: Int) in fillers.contains(input[i]) || asides.contains(i) }
-        if dropsNewOption(span, input: input, cue: cue, skip: skip, pauses: pauses) { return true }
+        if dropsNewOption(span, input: input, cue: cue, skip: skip, around: (pauses, deleted)) { return true }
         // Only the marker deleted: both options stay. A preposition deleted
         // with it is the old option ("in, no, on the car" → "on the car").
         return span.lowerBound > 0 && span.allSatisfy({ cue($0) || skip($0) || endsMarker($0, input) })
@@ -121,7 +123,9 @@ extension CleanupGate {
     /// preposition or "one" counts as the new option ("no, on the car", "no,
     /// one pill"; #31 review rounds 1 and 2).
     static func dropsNewOption(_ span: Range<Int>, input: [String], cue: @escaping (Int) -> Bool,
-                               skip: @escaping (Int) -> Bool, pauses: [Int: Character]) -> Bool {
+                               skip: @escaping (Int) -> Bool,
+                               around: (pauses: [Int: Character], deleted: [Range<Int>])) -> Bool {
+        let (pauses, deleted) = around
         let content = { (i: Int) in !cue(i) && !skip(i) && !endsMarker(i, input) }
         var windows = [span]
         var left = span, right = span
@@ -149,14 +153,20 @@ extension CleanupGate {
         let said = span.filter { $0 > last && content($0) }
         let words = said.filter { !functionWords.contains(input[$0]) }
         let counted = words.isEmpty ? Set(said) : Set(words)
-        let counts = { (i: Int) in words.isEmpty || !functionWords.contains(input[i]) }
+        // Only words the output keeps: another deletion's words are not a
+        // frame (round 5: "Alice, no, Carol said to call Bob, no, Alice").
+        let gone = Set(deleted.flatMap { Array($0) })
+        let counts = { (i: Int) in !gone.contains(i) && (words.isEmpty || !functionWords.contains(input[i])) }
         var frame = (opens..<span.lowerBound).filter(counts).map { input[$0] }[...]
         var rest = said.filter(counted.contains).map { input[$0] }[...]
         while let word = rest.first, let at = frame.firstIndex(of: word) {
             frame = frame[(at + 1)...]
             rest = rest.dropFirst()
         }
-        let kept = (span.upperBound..<input.count).filter(counts).prefix(rest.count).map { input[$0] }
+        // …and only in the tail's own sentence (round 5: "…call Alice. And
+        // Alice will be at the desk").
+        let closes = (last..<input.count).first(where: { endsSentence($0, pauses) }).map { $0 + 1 } ?? input.count
+        let kept = (span.upperBound..<max(span.upperBound, closes)).filter(counts).prefix(rest.count).map { input[$0] }
         return Array(rest) != kept
     }
 }

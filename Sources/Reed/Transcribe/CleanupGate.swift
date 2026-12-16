@@ -176,7 +176,7 @@ enum CleanupGate {
             // marker alone, keeps the wrong one (model bench, 2026-12-15:
             // "three, I mean four" → "three"; "Thursday, no wait, Friday" →
             // "Thursday, Friday").
-            if keepsWrongOption(span, input: inTok, asides: asides, pauses: pauses) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
+            if keepsWrongOption(span, input: inTok, asides: asides, pauses: pauses, deleted: aligned.deleted) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
             // A sentence-opening "no", or a marker word used literally ("Wait
             // for me", "I mean it"), is content: no licence covers it (#31 review).
             if leadsWithLiteral(span, inTok, pauses: pauses) { record(licence: nil, fault: .unlicensed); spanRejection = spanRejection ?? .unlicensedDeletion; continue }
@@ -186,7 +186,7 @@ enum CleanupGate {
             // pass and seam assembly, so a restart the model deletes and a
             // restart the app collapses itself are the same thing.
             // ...unless, at the end, it loses the correction's new option.
-            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok, pauses: pauses) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
+            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok, pauses: pauses, deleted: aligned.deleted) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
             if RestartLicence.isRestart(span, tokens: inTok) { record(licence: .restart, fault: nil); continue }
             var isStructural = false, emphasis = false
             for i in span {

@@ -58,6 +58,18 @@ enum QwenPhase: Equatable {
     case loading
     case ready
     case failed
+
+    /// How far one load has got. Within a load the phase only moves
+    /// forward: a progress report that arrives late must not undo Ready
+    /// (PR #33 review, round 5).
+    var step: Int {
+        switch self {
+        case .absent, .downloaded: 0
+        case .downloading: 1
+        case .loading: 2
+        case .ready, .failed: 3
+        }
+    }
 }
 
 /// What Settings observes. Written only on the main actor; `MLXCleanup`
@@ -102,7 +114,7 @@ final class CleanupModelStatus: ObservableObject {
     }
 
     func apply(_ phase: QwenPhase, generation: Int) {
-        guard generation >= phaseGeneration else { return }
+        guard generation > phaseGeneration || (generation == phaseGeneration && phase.step >= self.phase.step) else { return }
         phaseGeneration = generation
         self.phase = phase
     }

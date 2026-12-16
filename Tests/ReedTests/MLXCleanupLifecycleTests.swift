@@ -226,6 +226,38 @@ final class MLXCleanupLifecycleTests: XCTestCase {
         XCTAssertEqual(status.phase, .failed, "Remove replaced the retry state")
     }
 
+    /// Round 5: a progress report of the same load, held until after the
+    /// load reached Ready, must not take the phase back to downloading.
+    @MainActor
+    func testALateProgressReportDoesNotUndoReady() async throws {
+        let held = Gate()
+        let status = CleanupModelStatus()
+        let late = Box<Task<Void, Never>?>(nil)
+        let cleanup = MLXCleanup(directory: directory, seams: seams(
+            fetch: { _, report in
+                late.set(Task { await held.pass(); await report(.downloading(received: 1, total: 2)) })
+                await held.waitEntered()
+            },
+            status: status))
+        let ready = await cleanup.waitUntilReady()
+        XCTAssertTrue(ready)
+        while status.phase != .ready { try await Task.sleep(for: .milliseconds(1)) }
+        await held.release()
+        await late.get?.value
+        XCTAssertEqual(status.phase, .ready, "a late progress report undid Ready")
+    }
+
+    @MainActor
+    func testEachLoadStartsItsPhasesAfresh() {
+        let status = CleanupModelStatus()
+        status.apply(.ready, generation: 1)
+        status.apply(.loading, generation: 1)
+        XCTAssertEqual(status.phase, .ready)
+        status.apply(.downloaded, generation: 2)                 // unloaded
+        status.apply(.downloading(received: 0, total: 1), generation: 3)   // chosen again
+        XCTAssertEqual(status.phase, .downloading(received: 0, total: 1))
+    }
+
     // MARK: - A dictation never starts a load
 
     func testAFailedLoadIsRetriedOnlyWhenAsked() async {

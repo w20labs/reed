@@ -49,8 +49,13 @@ extension MLXCleanup {
                     try? await Task.sleep(for: .milliseconds(500))
                 }
             }
-            defer { ticker.cancel() }
-            let (temporary, response) = try await URLSession.shared.download(from: url, delegate: capture)
+            // Stopped and waited out before going on, so none of its reports
+            // can land after a later phase (round 5).
+            let result: Result<(URL, URLResponse), Error>
+            do { result = .success(try await URLSession.shared.download(from: url, delegate: capture)) } catch { result = .failure(error) }
+            ticker.cancel()
+            await ticker.value
+            let (temporary, response) = try result.get()
             guard (response as? HTTPURLResponse)?.statusCode == 200, try sha256(of: temporary) == file.sha256 else {
                 try? fm.removeItem(at: temporary)
                 throw CocoaError(.fileReadCorruptFile, userInfo: [NSFilePathErrorKey: file.name])

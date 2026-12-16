@@ -18,7 +18,9 @@ alongside the checkout licences and validates each one's content.
 | `onnxruntime-ThirdPartyNotices.txt` | `https://raw.githubusercontent.com/microsoft/onnxruntime/v1.24.2/ThirdPartyNotices.txt` | same | `0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2` |
 
 Reed links the ONNX Runtime **binary** from the pod archive
-`https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.2.zip`
+`https://download.onnxruntime.ai/pod-archive-onnxruntime-c-1.24.2.zip`, now served
+byte-identical from the `w20labs/onnxruntime-swift-package-manager` mirror's release
+`1.24.2` because the upstream host and repo are unreachable
 (SwiftPM `binaryTarget` checksum `f7100a992d2a8135168c8afd831e6a58b465349101982aa58b3e11d36e600b54`).
 That archive ships a 21-line MIT `LICENSE` and **no** notices file. The archive's
 `LICENSE` is byte-identical to the upstream tag's `LICENSE` recorded above
@@ -27,7 +29,8 @@ components' notices exist only upstream, which is why the 6,121-line
 `ThirdPartyNotices.txt` is committed here.
 
 The version is the one Reed actually links, taken from the wrapper's own
-`Package.swift` at pin `b7fb7f7dea8a2469e6335d95a61b8f36d0dc83b2` — not from a
+`Package.swift` at upstream pin `b7fb7f7dea8a2469e6335d95a61b8f36d0dc83b2` (mirrored
+unchanged except the archive URLs as `9366a7c8120c9db8d03c645d0737a28cc138d466`) — not from a
 similarly named artifact and not from upstream `main`.
 
 ## Speech model

@@ -38,6 +38,10 @@ struct GateVerdict: Equatable {
         /// A structural deletion that reaches the end of the input, or a
         /// restart there that loses a word kept nowhere else.
         case truncation
+        /// A spoken correction resolved to the wrong option: the span
+        /// deletes the marker and what came after it (the new option), or
+        /// the marker alone, leaving the abandoned option standing.
+        case wrongOption
         /// A structural deletion with no licence.
         case unlicensed
         /// One structural span too many for one chunk.

@@ -170,6 +170,9 @@ final class CleanupGateCorrectionTests: XCTestCase {
         for quoted in ["“No, I don’t have her number.”", "[No, I don't have her number.]", "(No, I don't have her number.)"] {
             XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. \(quoted)", "Call Bob. \(quoted.dropFirst(4))", repair: true), quoted)
         }
+        // Round 10: a next sentence opening with an opener, or with content.
+        XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. Well, no, her number is missing.",
+                                "Call Bob. Her number is missing.", repair: true))
         XCTAssertNotNil(verdict("Send it to Pine Street, no, send it to Oak St. No, that office is closed.",
                                 "Send it to Pine Street. That office is closed.", repair: true))
     }
@@ -191,7 +194,12 @@ final class CleanupGateCorrectionTests: XCTestCase {
                                 // Round 9: an initial or abbreviation before a capitalised name.
                                 ("Call J. Smith, no, J. Jones.", "Call J. Jones."),
                                 ("Brief the U.S. House, no, the U.S. Senate.", "Brief the U.S. Senate."),
-                                ("Meet at St. Mary's, no, St. Paul's.", "Meet at St. Paul's.")] {
+                                ("Meet at St. Mary's, no, St. Paul's.", "Meet at St. Paul's."),
+                                // Round 10: a lowercase marker after the period, and month abbreviations.
+                                ("Be there by 5 p.m., no, 6 p.m. no later than seven.", "Be there by 6 p.m. no later than seven.")]
+            + ["Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec"].map { (month: String) in
+                ("Meet on \(month). 5, no, \(month). 12 near the office.", "Meet on \(month). 12 near the office.")
+            } as [(String, String)] {
             XCTAssertNil(verdict(input, output, repair: false), input)
         }
     }

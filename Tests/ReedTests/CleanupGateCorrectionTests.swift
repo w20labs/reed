@@ -124,11 +124,29 @@ final class CleanupGateCorrectionTests: XCTestCase {
         }
     }
 
+    /// Review round 6: a deletion that runs into the next sentence is read
+    /// sentence by sentence; the next sentence's "No" closes nothing here.
+    func testADeletionAcrossASentenceEndIsReadPerSentence() {
+        for repair in [false, true] {
+            XCTAssertNotNil(verdict("Call Bob, no, call Alice. No, I don't have her number.",
+                                    "Call Bob. I don't have her number.", repair: repair))
+            XCTAssertNotNil(verdict("Call Alice at noon, tell Bob, no, call Alice. At noon, reply to the thread.",
+                                    "Call Alice at noon. Reply to the thread.", repair: repair))
+        }
+        // The same words with the output's break where the input had it: a
+        // clean correction, still accepted.
+        XCTAssertNil(verdict("Call Alice at noon, tell Bob, no, call Alice. At noon, reply to the thread.",
+                             "Call Alice. At noon, reply to the thread.", repair: false))
+        // A correction said across a sentence end still passes.
+        XCTAssertNil(verdict("Send the report to Bob. Wait, no, send it to Alice.", "Send the report to Alice.", repair: false))
+    }
+
     /// Review round 3: a dash, tab or no-break space before the comma is
     /// still the pause that makes "no" a marker.
     func testAPauseAfterADashOrAnyWhitespaceStillCounts() {
         for spoken in ["Take two pills, no-, one pill before bed.", "Take two pills, no\t, one pill before bed.",
-                       "Take two pills, no\u{00A0}, one pill before bed.", "Take two pills, no — one pill before bed."] {
+                       "Take two pills, no\u{00A0}, one pill before bed.", "Take two pills, no — one pill before bed.",
+                       "Take two pills, no… one pill before bed.", "Take two pills, no. One pill before bed."] {
             XCTAssertEqual(verdict(spoken, "Take two pills before bed.", repair: true), .wrongOption, spoken)
         }
         // A hyphen joining two words is not a pause: "no-one" is the pronoun.

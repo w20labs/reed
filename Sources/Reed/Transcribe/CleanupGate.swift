@@ -131,7 +131,6 @@ enum CleanupGate {
             return make(nil, deletions: [], additions: additions, protectedMissing: [])
         }
         let asides = parentheticalIndices(input, tokenCount: inTok.count), pauses = pauseIndices(input, tokens: inputTokens)
-        let cue = { (i: Int) in isCue(i, inTok, pauses: pauses) }
 
         // 0. Protected tokens (spec §6, 2026-08-19): anything the vocabulary
         // formatter could have built — a token containing '.', '/', '@', ':',
@@ -151,7 +150,8 @@ enum CleanupGate {
             if let remaining = counts[token], remaining > 0 { counts[token] = remaining - 1 } else { wordAdded = true }
         }
         let aligned = alignment(input: inTok, output: outTok)
-        let additions = aligned.added.map { GateVerdict.Addition(outputToken: $0, word: outTok[$0]) }
+        let additions = aligned.added.map { GateVerdict.Addition(outputToken: $0, word: outTok[$0]) },
+            around = Surroundings(pauses: pauses, deleted: aligned.deleted, output: output, added: aligned.added)
 
         // 3. Every deleted span must be explainable — classified for every
         // span, whatever the earlier checks found.
@@ -176,17 +176,17 @@ enum CleanupGate {
             // marker alone, keeps the wrong one (model bench, 2026-12-15:
             // "three, I mean four" → "three"; "Thursday, no wait, Friday" →
             // "Thursday, Friday").
-            if keepsWrongOption(span, input: inTok, asides: asides, pauses: pauses, deleted: aligned.deleted) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
+            if keepsWrongOption(span, input: inTok, asides: asides, around: around) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
             // A sentence-opening "no", or a marker word used literally ("Wait
             // for me", "I mean it"), is content: no licence covers it (#31 review).
             if leadsWithLiteral(span, inTok, pauses: pauses) { record(licence: nil, fault: .unlicensed); spanRejection = spanRejection ?? .unlicensedDeletion; continue }
             // A leading discourse opener ("so", "but", "okay so") may go.
-            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || cue($0) }) { record(licence: .opener, fault: nil); continue }
+            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok, pauses: pauses) }) { record(licence: .opener, fault: nil); continue }
             // The one restart rule (RestartLicence): shared with the rules
             // pass and seam assembly, so a restart the model deletes and a
             // restart the app collapses itself are the same thing.
             // ...unless, at the end, it loses the correction's new option.
-            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok, pauses: pauses, deleted: aligned.deleted) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
+            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok, around: around) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
             if RestartLicence.isRestart(span, tokens: inTok) { record(licence: .restart, fault: nil); continue }
             var isStructural = false, emphasis = false
             for i in span {
@@ -206,7 +206,7 @@ enum CleanupGate {
                     // Auxiliaries and negations can't be emphasis either:
                     // "hasn't hasn't been", "is is" (round 2).
                     // Nor can a doubled marker: "no, no, actually" is one cue.
-                    if functionWords.contains(word) || auxiliaries.contains(word) || cue(i)
+                    if functionWords.contains(word) || auxiliaries.contains(word) || isCue(i, inTok, pauses: pauses)
                         || inRaw[i].hasSuffix("n't") { continue }
                     emphasis = true; break
                 }
@@ -218,7 +218,7 @@ enum CleanupGate {
                     let lo = max(0, i - 4), hi = min(inTok.count - 1, i + 4)
                     if (lo...hi).contains(where: { $0 != i && inTok[$0] == word }) { continue }
                 }
-                if cue(i) { continue }
+                if isCue(i, inTok, pauses: pauses) { continue }
                 isStructural = true
             }
             if emphasis { record(licence: nil, fault: .emphasisRepeat); spanRejection = spanRejection ?? .emphasisRepeat; continue }
@@ -321,7 +321,7 @@ enum CleanupGate {
 
     /// Token indices followed by a spoken pause in the transcript (a comma,
     /// semicolon or sentence end), by the mark: "no, one pill" is a marker, "no one" is not.
-    private static func pauseIndices(_ text: String, tokens: [GateVerdict.Token]) -> [Int: Character] {
+    static func pauseIndices(_ text: String, tokens: [GateVerdict.Token]) -> [Int: Character] {
         // Any whitespace and dashes may sit between the word and its mark
         // ("no-,", "no\t,"); a dash set off by a space is a pause itself
         // ("no — one"), one joining two words is not ("no-one"). #31 review round 3.
@@ -330,7 +330,9 @@ enum CleanupGate {
         for i in tokens.indices {
             let rest = text[tokens[i].characters.upperBound...]
             let gap = rest.prefix(while: { $0.isWhitespace || dashes.contains($0) })
-            if let mark = rest.dropFirst(gap.count).first, ",;:.!?…".contains(mark) {
+            let after = rest.dropFirst(gap.count)
+            // "1.2", "1,200", "a.m": a mark inside a word or number is not a pause.
+            if let mark = after.first, ",;:.!?…".contains(mark), !(after.dropFirst().first.map { $0.isLetter || $0.isNumber } ?? false) {
                 result[i] = mark
             } else if gap.contains(where: { dashes.contains($0) }), gap.contains(where: \.isWhitespace) || gap.count == rest.count {
                 result[i] = ","

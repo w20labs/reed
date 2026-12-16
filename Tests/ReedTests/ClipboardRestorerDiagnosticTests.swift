@@ -25,7 +25,7 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
     private func paste(_ text: String) {
         restorer.deliver(text, on: board, trusted: true, pressPaste: { true }) { delay, check in
             pending.append(clock.onTime(delay, check))
-            XCTAssertTrue(ClipboardRestorer.checkDelays.contains(delay))
+            XCTAssertTrue(ClipboardRestorer.checkDelays.contains(delay) || delay == ClipboardRestorer.cleanupDelay)
         }
     }
 
@@ -63,7 +63,8 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
         clock.now = 0.1
         paste("secret dictation two")       // 100 ms
         // In time order: 200 ms (100 ms after the newer ⌘V), 300 ms, 1 s, 1.1 s.
-        for index in [0, 2, 1, 3] { pending[index]() }
+        // Each paste: 0.2 s, 1 s, cleanup.
+        for index in [0, 3, 1, 4] { pending[index]() }
         XCTAssertEqual(checks.map(\.scheduledMs), [200, 200, 1000, 1000])
         XCTAssertEqual(checks.map(\.action), [.superseded, .restored, .left, .left])
         XCTAssertEqual(Set(checks.map(\.pasteID)).count, 2)

@@ -60,7 +60,7 @@ final class ClipboardRestorerTests: XCTestCase {
         copyUserText()
         let restorer = clock.restorer()
         let pending = paste("the dictation", with: restorer)
-        XCTAssertEqual(checks.map(\.0), ClipboardRestorer.checkDelays)
+        XCTAssertEqual(checks.map(\.0), ClipboardRestorer.checkDelays + [ClipboardRestorer.cleanupDelay])
         guard pending.count >= 2 else { return XCTFail("one check cannot catch an echo after the restore") }
         pending[0]()
         // The echo of the dictation lands after the first restore (+0.41 s seen).

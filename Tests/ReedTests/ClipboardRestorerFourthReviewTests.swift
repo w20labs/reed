@@ -57,7 +57,7 @@ final class ClipboardRestorerFourthReviewTests: XCTestCase {
         paste("same", at: 0.228)               // saves the new copy
         fire("same", check: 0, at: 0.234)      // A's 0.2 s check, 34 ms late
         XCTAssertEqual(board.string(forType: .string), "same", "B's ⌘V is 6 ms old: nothing is restored under it")
-        fire("same", check: 2, at: 0.428)      // B's own first check
+        fire("same", check: 3, at: 0.428)      // B's own first check (A: 0.2 s, 1 s, cleanup)
         XCTAssertEqual(board.data(forType: .html), Data("<b>new copy</b>".utf8), "B restores the new copy, not A's snapshot")
     }
 
@@ -107,6 +107,7 @@ final class ClipboardRestorerFourthReviewTests: XCTestCase {
         for (text, start) in [("one", 0.0), ("two", 0.5)] {
             fire(text, check: 0, at: start + 0.2)
             fire(text, check: 1, at: start + 1.0)
+            fire(text, check: 2, at: start + ClipboardRestorer.cleanupDelay)
         }
         XCTAssertEqual(restorer.heldPasteCount, 0, "idle Reed holds no clipboard snapshot")
     }

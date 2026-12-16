@@ -345,6 +345,23 @@ class NoticePackagerTests(unittest.TestCase):
         with self.assertRaisesRegex(self.pn.NoticeError, "Mystery belongs to no pinned package"):
             self.pn.package(self.resources, link_list=self.link_list)
 
+    def test_an_excluded_binary_framework_the_executable_loads_blocks_packaging(self):
+        # Round 4: Sparkle is a binary target, so it has no objects in the
+        # link list; the executable's load commands name it.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        exe = self.dir / "Reed"
+        exe.write_bytes(b"\0")
+        self.pn.linked_frameworks = lambda path: {"Beta"}
+        self.pn.package(self.resources, link_list=self.link_list)   # the link list alone cannot tell
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(module Beta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list, executable=exe)
+        self.pn.linked_frameworks = lambda path: {"Unknown"}
+        with self.assertRaisesRegex(self.pn.NoticeError, "Unknown belongs to no pinned package"):
+            self.pn.package(self.resources, link_list=self.link_list, executable=exe)
+
     def test_tests_folders_are_not_shipped_so_not_checked(self):
         (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)
         (self.checkouts / "libalpha/Tests/vendor/NOTICE").write_text("x\n")

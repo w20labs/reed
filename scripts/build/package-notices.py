@@ -168,16 +168,38 @@ def package_targets(root: Path) -> set[str]:
     return {t["name"] for t in json.loads(out.stdout)["targets"]}
 
 
-def check_linked(mapping: dict, resolved: Path, link_list: Path) -> None:
-    """What the linker was given decides what ships, never the mapping's word
-    for it: every module in the app's link list belongs to Reed or to a
-    mapped component, and no excluded package has one (round 3: excluding
-    the linked ONNX Runtime package dropped its notices and passed)."""
+def linked_frameworks(executable: Path) -> set[str]:
+    """Frameworks and dylibs the executable loads from its own bundle
+    (`@rpath/…`), by name: a binary-only package such as Sparkle has no
+    objects in the link list (round 4)."""
+    out = subprocess.run(["otool", "-L", str(executable)], capture_output=True, text=True)
+    if out.returncode != 0:
+        raise NoticeError(f"could not read the load commands of {executable}: {out.stderr.strip()[:300]}")
+    names = set()
+    for line in out.stdout.splitlines()[1:]:
+        path = line.strip().split(" (", 1)[0]
+        if path.startswith(("@rpath/", "@executable_path/", "@loader_path/")):
+            framework = re.search(r"([^/]+)\.framework/", path)
+            names.add(framework.group(1) if framework else Path(path).name.split(".")[0].removeprefix("lib"))
+    return names
+
+
+def check_linked(mapping: dict, resolved: Path, link_list: Path, executable: Path | None = None) -> None:
+    """What the linker was given and what the executable loads decide what
+    ships, never the mapping's word for it: every module in the app's link
+    list, and every framework it loads from its bundle, belongs to Reed or to
+    a mapped component, and no excluded package has one (round 3: excluding
+    the linked ONNX Runtime package passed; round 4: so did Sparkle, a
+    binary framework with no objects in the link list)."""
     if not link_list.is_file():
         raise NoticeError(f"link list {link_list} is missing: build before packaging notices")
     modules = set(re.findall(r"/([^/\n]+)\.build/", link_list.read_text()))
     if not modules:
         raise NoticeError(f"link list {link_list} names no modules")
+    if executable is not None:
+        if not executable.is_file():
+            raise NoticeError(f"executable {executable} is missing: build before packaging notices")
+        modules |= linked_frameworks(executable)
     owner = {t: "Reed" for t in package_targets(ROOT)}
     for pin in json.loads(resolved.read_text()).get("pins", []):
         for t in package_targets(CHECKOUTS / checkout_name(pin)):
@@ -307,7 +329,8 @@ def manifest_digest(manifest: Path) -> str:
     return hashlib.sha256(manifest.read_bytes()).hexdigest()
 
 
-def package(resources: Path, check_only: bool = False, link_list: Path | None = None) -> list[str]:
+def package(resources: Path, check_only: bool = False, link_list: Path | None = None,
+            executable: Path | None = None) -> list[str]:
     mapping = json.loads(MAPPING.read_text())
     check_lockfile(RESOLVED)
 
@@ -335,7 +358,7 @@ def package(resources: Path, check_only: bool = False, link_list: Path | None = 
 
     check_upstream_notices(mapping, check_pins_covered(mapping, RESOLVED))
     if link_list is not None:
-        check_linked(mapping, RESOLVED, link_list)
+        check_linked(mapping, RESOLVED, link_list, executable)
 
     out = resources / DIRNAME
     planned: dict[str, bytes] = {}
@@ -380,9 +403,12 @@ def main() -> int:
     ap.add_argument("resources", type=Path, help="the bundle's Contents/Resources directory")
     ap.add_argument("--check-only", action="store_true", help="validate inputs, write nothing")
     ap.add_argument("--linked", type=Path, help="the app's Objects.LinkFileList: excluded packages must not be in it")
+    ap.add_argument("--executable", type=Path, help="the built executable: excluded packages must not be loaded by it")
     args = ap.parse_args()
     try:
-        names = package(args.resources, args.check_only, args.linked)
+        if args.executable and not args.linked:
+            raise NoticeError("--executable needs --linked")
+        names = package(args.resources, args.check_only, args.linked, args.executable)
     except NoticeError as exc:
         print(f"ERROR: {exc}", file=sys.stderr)
         return 1

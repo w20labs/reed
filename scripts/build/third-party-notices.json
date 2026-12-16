@@ -14,7 +14,7 @@
     "`selection` below is the product set those digests were reviewed against —",
     "a record for the next reviewer, not itself the enforcement."
   ],
-  "pin_digest": "21a4d6e9bbeeef6e1be258ca26c5c21e5191d701ecc0290a86a0b58d1dd32c52",
+  "pin_digest": "9444f571b816ce53e6316e2c74e50fa4aef383131df34c9dc57e19fd24edf246",
   "components": [
     {
       "id": "keyboardshortcuts",
@@ -57,7 +57,7 @@
     },
     {
       "id": "onnxruntime-swift-package-manager",
-      "pin": "b7fb7f7dea8a2469e6335d95a61b8f36d0dc83b2",
+      "pin": "9366a7c8120c9db8d03c645d0737a28cc138d466",
       "selected": "product onnxruntime -> target OnnxRuntimeBindings (source) + binaryTarget onnxruntime (pod archive)",
       "notices": [
         {
@@ -243,7 +243,7 @@
     "Sparkle:Sparkle",
     "onnxruntime-swift-package-manager:onnxruntime"
   ],
-  "manifest_digest": "f44c8b569959126cebb096eff149c27e17bc4b58dd60d7b51436feb4e8f86347",
+  "manifest_digest": "bf984e0ba030e8fdd7b63550e5fd5399311b3f68d5384e4e386f58932f764859",
   "excluded_notices": [
     {
       "source": "checkout:FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",

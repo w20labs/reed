@@ -215,10 +215,12 @@ def link_command_libraries(link_list: Path) -> set[str]:
     raise NoticeError(f"no link command in {ROOT / '.build'}/*.yaml reads {link_list}: build before packaging notices")
 
 
-def artifact_libraries(resolved: Path) -> dict[str, str]:
-    """Library name -> package identity, for every framework or static or
-    dynamic library inside a binary target's XCFramework: SwiftPM's
-    downloaded artifacts, and XCFrameworks a pinned checkout carries."""
+def artifact_libraries(resolved: Path) -> dict[str, set[str]]:
+    """Library name -> every package identity that provides it, for each
+    framework or static or dynamic library inside a binary target's
+    XCFramework: SwiftPM's downloaded artifacts, and XCFrameworks a pinned
+    checkout carries. A name two packages provide maps to both: which one
+    the linker took is not in the name (round 6)."""
     roots = [(d.name, d) for d in (ROOT / ".build/artifacts").glob("*") if d.is_dir() and d.name != "extract"]
     roots += [(p["identity"], CHECKOUTS / checkout_name(p)) for p in json.loads(resolved.read_text()).get("pins", [])]
     owners = {}
@@ -226,9 +228,9 @@ def artifact_libraries(resolved: Path) -> dict[str, str]:
         for xcf in root.rglob("*.xcframework"):
             for item in xcf.rglob("*"):
                 if item.suffix == ".framework":
-                    owners.setdefault(item.stem, identity)
+                    owners.setdefault(item.stem, set()).add(identity)
                 elif item.name.startswith("lib") and item.suffix in (".a", ".dylib"):
-                    owners.setdefault(item.name[3:].split(".")[0], identity)
+                    owners.setdefault(item.name[3:].split(".")[0], set()).add(identity)
     return owners
 
 
@@ -258,8 +260,10 @@ def check_linked(mapping: dict, resolved: Path, link_list: Path, executable: Pat
             owner.setdefault(t, pin["identity"])
     excluded = {e["identity"] for e in mapping.get("excluded_packages", [])}
     for name in sorted(linked_artifacts):
-        if artifacts[name] in excluded:
-            raise NoticeError(f"excluded package {artifacts[name]!r} is linked (library {name}): map its notices")
+        for identity in sorted(artifacts[name] & excluded):
+            also = sorted(artifacts[name] - {identity})
+            raise NoticeError(f"excluded package {identity!r} may be linked (library {name}"
+                              + (f", also provided by {', '.join(also)}" if also else "") + "): map its notices")
     for module in sorted(modules):
         if module not in owner:
             raise NoticeError(f"linked module {module} belongs to no pinned package")

@@ -328,7 +328,22 @@ class NoticePackagerTests(unittest.TestCase):
         self.save_mapping()
         self.pn.package(self.resources, link_list=self.link_list)        # not on the link command: fine
         self.write_link_command(["-lfastbeta"])
-        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(library fastbeta\\)"):
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' may be linked \\(library fastbeta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_a_library_name_two_packages_provide_cannot_excuse_either(self):
+        # Round 6: the first owner found used to win, so excluding the one
+        # actually linked passed when the other came first in the lockfile.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        for pkg in ("libalpha", "libbeta"):
+            lib = self.dir / f".build/artifacts/{pkg}/Shared/Shared.xcframework/macos-arm64"
+            lib.mkdir(parents=True)
+            (lib / "libshared.a").write_bytes(b"!<arch>\n")
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.write_link_command(["-lshared"])
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libbeta' may be linked \\(library shared, also provided by libalpha\\)"):
             self.pn.package(self.resources, link_list=self.link_list)
 
     def test_a_link_list_no_link_command_reads_is_an_error(self):

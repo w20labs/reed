@@ -170,6 +170,14 @@ final class CleanupGateCorrectionTests: XCTestCase {
         for quoted in ["“No, I don’t have her number.”", "[No, I don't have her number.]", "(No, I don't have her number.)"] {
             XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. \(quoted)", "Call Bob. \(quoted.dropFirst(4))", repair: true), quoted)
         }
+        // Round 11: any next sentence after a dotted abbreviation; "no." before lowercase.
+        XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. On second thought, no, her number is missing.",
+                                "Call Bob. Her number is missing.", repair: true))
+        XCTAssertEqual(verdict("Take two pills, no. one pill before bed.", "Take two pills before bed.", repair: true), .wrongOption)
+        for repair in [false, true] {
+            XCTAssertNotNil(verdict("Meet at 5 p.m. today, email Bob, no, meet at 5 p.m. Today, send the report.",
+                                    "Meet at 5 p.m. today. Send the report.", repair: repair))
+        }
         // Round 10: a next sentence opening with an opener, or with content.
         XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. Well, no, her number is missing.",
                                 "Call Bob. Her number is missing.", repair: true))
@@ -196,7 +204,11 @@ final class CleanupGateCorrectionTests: XCTestCase {
                                 ("Brief the U.S. House, no, the U.S. Senate.", "Brief the U.S. Senate."),
                                 ("Meet at St. Mary's, no, St. Paul's.", "Meet at St. Paul's."),
                                 // Round 10: a lowercase marker after the period, and month abbreviations.
-                                ("Be there by 5 p.m., no, 6 p.m. no later than seven.", "Be there by 6 p.m. no later than seven.")]
+                                ("Be there by 5 p.m., no, 6 p.m. no later than seven.", "Be there by 6 p.m. no later than seven."),
+                                // Round 11: capitals inside names.
+                                ("Ask Acme Inc. Support, no, Acme Inc. Sales about the report.", "Ask Acme Inc. Sales about the report."),
+                                ("Call I. Smith, no, I. Jones.", "Call I. Jones."),
+                                ("Call Dr. Sorry, no, Dr. Sorry about the report.", "Call Dr. Sorry about the report.")]
             + ["Jan", "Feb", "Mar", "Apr", "Jun", "Jul", "Aug", "Sep", "Sept", "Oct", "Nov", "Dec"].map { (month: String) in
                 ("Meet on \(month). 5, no, \(month). 12 near the office.", "Meet on \(month). 12 near the office.")
             } as [(String, String)] {

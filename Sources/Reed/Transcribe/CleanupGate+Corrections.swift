@@ -108,8 +108,11 @@ extension CleanupGate {
             && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
     }
 
+    /// A sentence end, or a period that may be one ("p.m. On second
+    /// thought"): the strict reading, so a next sentence's marker never
+    /// closes this one's correction (round 11).
     static func endsSentence(_ i: Int, _ pauses: [Int: Character]) -> Bool {
-        pauses[i].map { ".!?…".contains($0) } ?? false
+        pauses[i].map { ".!?…".contains($0) || $0 == maybeStop } ?? false
     }
 
     /// The "that" of "scratch that": part of the marker, not an option.

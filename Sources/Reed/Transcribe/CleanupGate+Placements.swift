@@ -13,14 +13,16 @@ extension CleanupGate {
         let deleted: [Range<Int>]
         /// Output tokens that end a sentence, and the output tokens the
         /// alignment matched to kept input words, in order.
-        let outputStops: Set<Int>
+        let outputStops: Set<Int>, outputMaybes: Set<Int>
         let matchedOutput: [Int]
 
         init(pauses: [Int: Character], deleted: [Range<Int>], output: String, added: [Int]) {
             self.pauses = pauses
             self.deleted = deleted
             let tokens = tokens(of: output)
-            outputStops = Set(pauseIndices(output, tokens: tokens).filter { ".!?…".contains($0.value) }.keys)
+            let marks = pauseIndices(output, tokens: tokens)
+            outputStops = Set(marks.filter { ".!?…".contains($0.value) }.keys)
+            outputMaybes = Set(marks.filter { $0.value == maybeStop }.keys)
             let unmatched = Set(added)
             matchedOutput = tokens.indices.filter { !unmatched.contains($0) }
         }
@@ -65,10 +67,13 @@ extension CleanupGate {
             let region = (from...max(from, to)).filter { !window.contains($0) && !others.contains($0) }
             var disagreements = 0
             for (offset, (word, next)) in zip(region, region.dropFirst()).enumerated() {
-                let inputBreak = (word..<next).contains { endsSentence($0, around.pauses) }
-                let rank = keptBefore + offset
-                let outputBreak = rank < around.matchedOutput.count && around.outputStops.contains(around.matchedOutput[rank])
-                if inputBreak != outputBreak { disagreements += 1 }
+                // A period that may end a sentence agrees with either reading
+                // ("J. Smith" kept as "J. Jones"; round 11).
+                let marks = (word..<next).compactMap { around.pauses[$0] }
+                let inputBreak = marks.contains { ".!?…".contains($0) }, inputMaybe = marks.contains(maybeStop)
+                let rank = keptBefore + offset, matched = rank < around.matchedOutput.count ? around.matchedOutput[rank] : -1
+                let outputBreak = around.outputStops.contains(matched), outputMaybe = around.outputMaybes.contains(matched)
+                if !(inputMaybe && !inputBreak) && !outputMaybe && inputBreak != outputBreak { disagreements += 1 }
             }
             return (window, disagreements)
         }

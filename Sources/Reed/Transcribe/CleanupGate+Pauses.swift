@@ -4,20 +4,20 @@ import Foundation
 /// marker ("no, one pill") and where a sentence ends. Split from
 /// CleanupGate.swift for the length cap.
 extension CleanupGate {
-    /// Titles: before a capitalised word, a name follows ("Dr. Lee",
-    /// "St. Mary's"). Single letters other than "I" read the same way
-    /// (initials: "J. Smith", "U.S. Senate").
-    static let titles: Set<String> = [
-        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs"
-    ]
-    /// Other abbreviations whose period may or may not end a sentence:
-    /// "…at 5 p.m. No, …" and "5 p.m. no later". Digits and "I" read the
-    /// same way ("gate 5.", "so do I.").
-    static let abbreviations: Set<String> = titles.union([
-        "ft", "inc", "ltd", "co", "corp", "jr", "sr", "dept", "approx", "est", "fig", "etc", "ave", "rd", "blvd", "no",
+    /// A period that may or may not end a sentence: "…at 5 p.m. On second
+    /// thought, no, …" and "Call J. Smith", "Acme Inc. Sales". Punctuation
+    /// can't tell them apart (#31 review rounds 7–11), so the gate reads
+    /// both ways: a strict check takes it as a sentence end, and choosing
+    /// between readings of a tied deletion lets it agree with either.
+    static let maybeStop: Character = "\u{2024}"
+    /// Abbreviations whose period is such a period. Single
+    /// letters and digits read the same way ("U.S.", "I.", "5.").
+    static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs",
+        "ft", "inc", "ltd", "co", "corp", "jr", "sr", "dept", "approx", "est", "fig", "etc", "ave", "rd", "blvd",
         "jan", "feb", "mar", "apr", "jun", "jul", "aug", "sep", "sept", "oct", "nov", "dec",
         "mon", "tue", "tues", "wed", "thu", "thur", "thurs", "fri", "sat", "sun"
-    ])
+    ]
 
     /// Token indices followed by a spoken pause in the transcript (a comma,
     /// semicolon or sentence end), by the mark: "no, one pill" is a marker,
@@ -48,21 +48,11 @@ extension CleanupGate {
             // round 7).
             if mark == ".", next.map({ $0.isLetter || $0.isNumber }) == true { continue }
             if ",:".contains(mark), next?.isNumber == true, word.last?.isNumber == true { continue }
-            // An abbreviation's, an initial's or a digit's period may or may
-            // not end a sentence (rounds 7–10). Read from the next word itself,
-            // never the quotes or brackets before it ("p.m. “No, …”"):
-            // lowercase or a number goes on ("p.m. no later", "Jan. 12"); a
-            // capitalised marker or opener ends it, even after a title ("Oak
-            // St. No, …", "p.m. Well, no, …"; "Dr. Sorry" is refused with it,
-            // the side to err on); another capital is a name after a title or
-            // initial ("Dr. Lee", "J. Smith") and a new sentence otherwise.
+            // An abbreviation's, an initial's or a digit's period may end a
+            // sentence wherever another word follows; at the end it does. No
+            // guess from the next word's case (rounds 7–11).
             let folded = tokens[i].text
-            if mark == ".", abbreviations.contains(folded) || folded.count == 1, i + 1 < tokens.count {
-                let next = tokens[i + 1], capital = text[next.characters].first?.isUppercase == true
-                let opens = markers.contains(next.text) || openers.contains(next.text)
-                let named = titles.contains(folded) || (folded.count == 1 && folded != "i" && folded.first?.isLetter == true)
-                guard capital, opens || !named else { continue }
-            }
+            if mark == ".", abbreviations.contains(folded) || folded.count == 1, i + 1 < tokens.count { mark = maybeStop }
             result[i] = mark
         }
         return result

@@ -12,7 +12,7 @@ let package = Package(
         .package(url: "https://github.com/sparkle-project/Sparkle", from: "2.9.0"),
         // Runs the bundled FastEnhancer denoise model (Local Only pre-ASR
         // noise suppression) — see Sources/Reed/LocalASR/DenoiserModel.swift.
-        .package(url: "https://github.com/microsoft/onnxruntime-swift-package-manager", from: "1.24.2"),
+        .package(url: "https://github.com/w20labs/onnxruntime-swift-package-manager", exact: "1.24.2"),
         // The speech model: NVIDIA Parakeet (CoreML on the ANE), the one
         // recognizer since P15 (2026-09-02). Apache 2.0, macOS 14+.
         .package(url: "https://github.com/FluidInference/FluidAudio", from: "0.1.0"),

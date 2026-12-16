@@ -26,9 +26,16 @@ final class SpeechModelStoreTests: XCTestCase {
         let variant = ModelStore.speechModelVariant
         let key = "parakeet.loaded.\(variant)"
         let saved = UserDefaults.standard.object(forKey: key)
+        // Pinned for the test: removing the load record would otherwise move
+        // the choice to the legacy model whenever its folder is on disk (an
+        // install mid-upgrade), and the assertions would read the wrong one.
+        let savedPin = UserDefaults.standard.object(forKey: ParakeetFlag.key)
+        UserDefaults.standard.set(variant, forKey: ParakeetFlag.key)
         defer {
             if let saved { UserDefaults.standard.set(saved, forKey: key) }
             else { UserDefaults.standard.removeObject(forKey: key) }
+            if let savedPin { UserDefaults.standard.set(savedPin, forKey: ParakeetFlag.key) }
+            else { UserDefaults.standard.removeObject(forKey: ParakeetFlag.key) }
         }
         UserDefaults.standard.removeObject(forKey: key)
         XCTAssertFalse(ModelStore.isSpeechModelReady, "no load record → not ready, whatever is on disk")
@@ -38,8 +45,8 @@ final class SpeechModelStoreTests: XCTestCase {
     }
 
     func testTheProductNamesTheModelAndItsSize() {
-        XCTAssertEqual(ModelStore.SpeechModel.name, "Parakeet v3")
-        XCTAssertEqual(ModelStore.SpeechModel.sizeMB, 461)
+        XCTAssertEqual(ModelStore.SpeechModel.name, "Parakeet Ultra")
+        XCTAssertEqual(ModelStore.SpeechModel.sizeMB, 617)
         XCTAssertTrue(ParakeetFlag.supportedVariants.contains(ModelStore.speechModelVariant))
     }
 

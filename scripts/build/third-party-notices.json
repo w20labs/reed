@@ -14,7 +14,7 @@
     "`selection` below is the product set those digests were reviewed against —",
     "a record for the next reviewer, not itself the enforcement."
   ],
-  "pin_digest": "02813fe0299c8429a09c9e64892987d9f325030304218eeb0269668a8d1634cb",
+  "pin_digest": "9444f571b816ce53e6316e2c74e50fa4aef383131df34c9dc57e19fd24edf246",
   "components": [
     {
       "id": "keyboardshortcuts",
@@ -31,7 +31,8 @@
           ],
           "sha256": "5c932d88256b4ab958f64a856fa48e8bd1f55bc1d96b8149c65689e0c61789d3"
         }
-      ]
+      ],
+      "identity": "keyboardshortcuts"
     },
     {
       "id": "sparkle",
@@ -51,7 +52,8 @@
           ],
           "sha256": "389a4e4e9a32f059775b13a06e25a591445ba229d2838d26dd3e7c0c45127cfe"
         }
-      ]
+      ],
+      "identity": "sparkle"
     },
     {
       "id": "onnxruntime-swift-package-manager",
@@ -88,12 +90,13 @@
           "min_bytes": 300000,
           "sha256": "0e07b95f3a8d6230037707c5c4a2b554d12c4cb67369669ac255635528ffcee2"
         }
-      ]
+      ],
+      "identity": "onnxruntime-swift-package-manager"
     },
     {
       "id": "fluidaudio",
-      "pin": "19600a485baa4998812e4654b70d2bab8f2c9949",
-      "selected": "product FluidAudio -> targets FluidAudio + FastClusterWrapper + MachTaskSelfWrapper",
+      "pin": "a4a2679591e9c9c2fa73c417f60c5cdc1930bdfb",
+      "selected": "product FluidAudio -> targets FluidAudio + FastClusterWrapper + MachTaskSelfWrapper + NemoTextProcessing (binary) + LuxTtsG2pResources (bundle not packaged, see excluded)",
       "notices": [
         {
           "source": "checkout:FluidAudio/LICENSE",
@@ -125,8 +128,72 @@
             "Version 2.0"
           ],
           "sha256": "08e57fdb5187c816e937916f1e176aadb400ca76f4b3b493d69730ec8f10dd80"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/NemoTextProcessing-LICENSE.md",
+          "dest": "FluidAudio-NemoTextProcessing-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "text-processing-rs",
+            "Apache License, Version 2.0",
+            "NVIDIA NeMo Text Processing",
+            "rustfst"
+          ],
+          "sha256": "300a31d86c7c5d809f0adc00ef7d35259226acc7e412b9767cd3029a3395c50e"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/JapaneseG2P-LICENSE.md",
+          "dest": "FluidAudio-JapaneseG2P-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "cutlet",
+            "num2kana",
+            "UniDic Consortium"
+          ],
+          "sha256": "cb82031f608b056ffb378073d15fd840e070a1dd3063f8975556f9536d447103"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroAneSpanishFrenchG2P-LICENSE.md",
+          "dest": "FluidAudio-KokoroAneSpanishFrenchG2P-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "ipa-dict",
+            "Copyright (c) 2016 dohliam"
+          ],
+          "sha256": "82b80894661fb61209fc39f91bb50b2ed5d0c8628f9d1460ccc853b8bcf12043"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/NOTICE",
+          "dest": "FluidAudio-KokoroANE-v3-NOTICE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "mattmireles/kokoro-coreml",
+            "Apache License 2.0"
+          ],
+          "sha256": "bd1d8a43ff19e060124063c53f9dcd315e4766a745157d87a51e67d9a0efd8e4"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/mattmireles-LICENSE",
+          "dest": "FluidAudio-KokoroANE-v3-mattmireles-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "Apache License",
+            "Version 2.0"
+          ],
+          "sha256": "c71d239df91726fc519c6eb72d318ec65820627232b2f796219e87dcf35d0ab4"
+        },
+        {
+          "source": "checkout:FluidAudio/ThirdPartyLicenses/KokoroANE-v3/conversion-LICENSE",
+          "dest": "FluidAudio-KokoroANE-v3-conversion-LICENSE.txt",
+          "kind": "cumulative",
+          "must_contain": [
+            "Apache License",
+            "Version 2.0"
+          ],
+          "sha256": "f29080b0389b53eb15c81fd882c3c71dcbf92b99c5d94ea51df9d7d877fd9fe4"
         }
-      ]
+      ],
+      "identity": "fluidaudio"
     },
     {
       "id": "parakeet-speech-model",
@@ -138,6 +205,8 @@
           "dest": "Parakeet-speech-model-attribution.txt",
           "kind": "cumulative",
           "must_contain": [
+            "parakeet-ultra-coreml",
+            "moondream/parakeet-ultra",
             "parakeet-tdt-0.6b-v3-coreml",
             "nvidia/parakeet-tdt-0.6b-v3",
             "CC-BY-4.0",
@@ -145,7 +214,7 @@
             "converted to Core ML",
             "does not pin a revision"
           ],
-          "sha256": "270b8750378e823a9a59c1199b2a124d4d9a1cf412d870ff429385c2d4a0eed9"
+          "sha256": "fa5c4289b2e732683d5b3abf0aea5b1470e4cccddc81f4d14ee1cecfd7f419bf"
         }
       ]
     }
@@ -162,6 +231,10 @@
     {
       "id": "fluidaudiocli",
       "why": "FluidAudio's executable product is not linked by Reed"
+    },
+    {
+      "id": "fluidaudio-luxtts-g2p-resources",
+      "why": "FluidAudio_LuxTtsG2pResources.bundle holds GPL-3.0-or-later LuxTTS pronunciation data used only by FluidAudio's text-to-speech, which Reed never calls; build-app.sh refuses to package it (FluidAudio's own notice: apps that don't use LuxTTS can leave it out)"
     }
   ],
   "selection": [
@@ -170,5 +243,23 @@
     "Sparkle:Sparkle",
     "onnxruntime-swift-package-manager:onnxruntime"
   ],
-  "manifest_digest": "bf984e0ba030e8fdd7b63550e5fd5399311b3f68d5384e4e386f58932f764859"
+  "manifest_digest": "bf984e0ba030e8fdd7b63550e5fd5399311b3f68d5384e4e386f58932f764859",
+  "excluded_notices": [
+    {
+      "source": "checkout:FluidAudio/ThirdPartyLicenses/LuxTtsEnglishG2P-LICENSE.md",
+      "why": "covers only FluidAudio_LuxTtsG2pResources.bundle (GPL-3.0-or-later LuxTTS data), which build-app.sh never packages; LuxTTS's Swift code is FluidAudio's own Apache-2.0 (its notice says so)"
+    },
+    {
+      "source": "checkout:Sparkle/Vendor/ed25519-sparkle/license.txt",
+      "why": "the same Ed25519 licence text (Orson Peters, 2015) is reproduced in Sparkle's LICENSE under EXTERNAL LICENSES, which ships"
+    }
+  ],
+  "vendored": [
+    {
+      "path": "checkout:Sparkle/Vendor",
+      "notice": "checkout:Sparkle/LICENSE",
+      "why": "bsdiff and ed25519: Sparkle's LICENSE carries both under EXTERNAL LICENSES"
+    }
+  ],
+  "excluded_packages": []
 }

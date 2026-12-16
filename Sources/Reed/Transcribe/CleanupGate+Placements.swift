@@ -26,14 +26,15 @@ extension CleanupGate {
         }
     }
 
-    /// Every placement of `span` the alignment could equally have chosen.
-    static func placements(_ span: Range<Int>, input: [String]) -> [Range<Int>] {
+    /// Every placement of `span` the alignment could equally have chosen,
+    /// never reaching into another deletion (round 7).
+    static func placements(_ span: Range<Int>, input: [String], blocked: Set<Int> = []) -> [Range<Int>] {
         var windows = [span]
         var left = span, right = span
-        while left.lowerBound > 0, input[left.lowerBound - 1] == input[left.upperBound - 1] {
+        while left.lowerBound > 0, !blocked.contains(left.lowerBound - 1), input[left.lowerBound - 1] == input[left.upperBound - 1] {
             left = (left.lowerBound - 1)..<(left.upperBound - 1); windows.append(left)
         }
-        while right.upperBound < input.count, input[right.lowerBound] == input[right.upperBound] {
+        while right.upperBound < input.count, !blocked.contains(right.upperBound), input[right.lowerBound] == input[right.upperBound] {
             right = (right.lowerBound + 1)..<(right.upperBound + 1); windows.append(right)
         }
         return windows
@@ -49,12 +50,19 @@ extension CleanupGate {
     /// A correction that merges two sentences ("Bob. Wait, no, send it to
     /// Alice") disagrees equally in every reading, so all are read.
     static func readings(_ span: Range<Int>, input: [String], around: Surroundings) -> [Range<Int>] {
-        let windows = placements(span, input: input)
+        // This span's own deletion is one of its placements; every other
+        // deletion stays deleted in every reading (round 7: one deletion's
+        // reading counted its neighbour's words as kept).
+        let own = placements(span, input: input)
+        let others = Set(around.deleted.filter { !own.contains($0) }.flatMap { Array($0) })
+        let windows = placements(span, input: input, blocked: others)
         let lo = windows.map(\.lowerBound).min() ?? span.lowerBound, hi = windows.map(\.upperBound).max() ?? span.upperBound
-        let others = Set(around.deleted.filter { !$0.overlaps(lo..<hi) }.flatMap { Array($0) })
+        // From the nearest kept word before the tied region to the nearest after it.
+        let from = (0..<lo).last(where: { !others.contains($0) }) ?? lo
+        let to = (hi..<input.count).first(where: { !others.contains($0) }) ?? (input.count - 1)
         let scored = windows.map { window -> (Range<Int>, Int) in
-            let keptBefore = (0..<max(lo - 1, 0)).filter { !others.contains($0) }.count
-            let region = (max(lo - 1, 0)...min(hi, input.count - 1)).filter { !window.contains($0) && !others.contains($0) }
+            let keptBefore = (0..<from).filter { !others.contains($0) }.count
+            let region = (from...max(from, to)).filter { !window.contains($0) && !others.contains($0) }
             var disagreements = 0
             for (offset, (word, next)) in zip(region, region.dropFirst()).enumerated() {
                 let inputBreak = (word..<next).contains { endsSentence($0, around.pauses) }

@@ -319,28 +319,6 @@ enum CleanupGate {
         return (lo...hi).contains { isCue($0, tokens, pauses: pauses) }
     }
 
-    /// Token indices followed by a spoken pause in the transcript (a comma,
-    /// semicolon or sentence end), by the mark: "no, one pill" is a marker, "no one" is not.
-    static func pauseIndices(_ text: String, tokens: [GateVerdict.Token]) -> [Int: Character] {
-        // Any whitespace and dashes may sit between the word and its mark
-        // ("no-,", "no\t,"); a dash set off by a space is a pause itself
-        // ("no — one"), one joining two words is not ("no-one"). #31 review round 3.
-        let dashes: Set<Character> = ["-", "‐", "‑", "‒", "–", "—", "―"]
-        var result: [Int: Character] = [:]
-        for i in tokens.indices {
-            let rest = text[tokens[i].characters.upperBound...]
-            let gap = rest.prefix(while: { $0.isWhitespace || dashes.contains($0) })
-            let after = rest.dropFirst(gap.count)
-            // "1.2", "1,200", "a.m": a mark inside a word or number is not a pause.
-            if let mark = after.first, ",;:.!?…".contains(mark), !(after.dropFirst().first.map { $0.isLetter || $0.isNumber } ?? false) {
-                result[i] = mark
-            } else if gap.contains(where: { dashes.contains($0) }), gap.contains(where: \.isWhitespace) || gap.count == rest.count {
-                result[i] = ","
-            }
-        }
-        return result
-    }
-
     /// The one alignment (LCS, the traceback the gate has always used):
     /// contiguous input index ranges absent from the output, and the output
     /// indices matched to nothing. Deletions are disjoint; input minus the

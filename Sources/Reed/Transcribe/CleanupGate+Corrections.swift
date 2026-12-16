@@ -20,6 +20,10 @@ extension CleanupGate {
         // review). A pause after it ("no, one pill") ends that reading: the
         // next word is the new option, not its object (#31 review, round 2).
         let paused = pauses[i] != nil
+        // A marker that ends its sentence is a tag on it ("…, okay?",
+        // "actually.", "sorry!"), not a cue for the next one (round 7); "no."
+        // and "wait…" still pause before the new option.
+        if let mark = pauses[i], "?!".contains(mark) || (".…".contains(mark) && !["no", "wait"].contains(tokens[i])) { return false }
         if tokens[i] == "wait" {
             return !(i > 0 && waitLeads.contains(tokens[i - 1])) && (paused || !waitObjects.contains(tokens[i + 1]))
         }

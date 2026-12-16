@@ -141,12 +141,39 @@ final class CleanupGateCorrectionTests: XCTestCase {
         XCTAssertNil(verdict("Send the report to Bob. Wait, no, send it to Alice.", "Send the report to Alice.", repair: false))
     }
 
+    /// Review round 7: a marker that ends its sentence ("okay?",
+    /// "actually.", "sorry!") is a tag, not a cue for what follows.
+    func testASentenceFinalTagIsNotACue() {
+        for tag in ["okay?", "actually.", "sorry!"] {
+            for repair in [false, true] {
+                XCTAssertNotNil(verdict("Call Bob, no, call Alice, \(tag) No, I don't have her number.",
+                                        "Call Bob. I don't have her number.", repair: repair), tag)
+            }
+        }
+    }
+
+    /// Review round 7: an abbreviation's period ends no sentence.
+    func testAbbreviationsEndNoSentence() {
+        for (input, output) in [("Call Dr. Lee, no, Dr. Lee about the report.", "Call Dr. Lee about the report."),
+                                ("Ask Ms. Kim, no, Ms. Kim's team.", "Ask Ms. Kim's team."),
+                                ("Ship it in the U.S., no, in the U.S. and Canada.", "Ship it in the U.S. and Canada.")] {
+            XCTAssertNil(verdict(input, output, repair: false), input)
+        }
+    }
+
+    /// Review round 7: two deletions of one chunk read together.
+    func testTwoTiedDeletionsAreReadTogether() {
+        XCTAssertNil(verdict("Send the report today, no, send the report. Email me, no, send the report today, please.",
+                             "Send the report. Send the report today, please.", repair: false))
+    }
+
     /// Review round 3: a dash, tab or no-break space before the comma is
     /// still the pause that makes "no" a marker.
     func testAPauseAfterADashOrAnyWhitespaceStillCounts() {
         for spoken in ["Take two pills, no-, one pill before bed.", "Take two pills, no\t, one pill before bed.",
                        "Take two pills, no\u{00A0}, one pill before bed.", "Take two pills, no — one pill before bed.",
-                       "Take two pills, no… one pill before bed.", "Take two pills, no. One pill before bed."] {
+                       "Take two pills, no… one pill before bed.", "Take two pills, no. One pill before bed.",
+                       "Take two pills, no,one pill before bed."] {
             XCTAssertEqual(verdict(spoken, "Take two pills before bed.", repair: true), .wrongOption, spoken)
         }
         // A hyphen joining two words is not a pause: "no-one" is the pronoun.

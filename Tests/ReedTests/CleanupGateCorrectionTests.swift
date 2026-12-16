@@ -144,11 +144,36 @@ final class CleanupGateCorrectionTests: XCTestCase {
     /// Review round 7: a marker that ends its sentence ("okay?",
     /// "actually.", "sorry!") is a tag, not a cue for what follows.
     func testASentenceFinalTagIsNotACue() {
-        for tag in ["okay?", "actually.", "sorry!"] {
+        for repair in [false, true] {
+            XCTAssertNotNil(verdict("Call Bob, no, call Alice, I mean. No, her number is missing.",
+                                    "Call Bob. Her number is missing.", repair: repair))
+        }
+        for tag in ["okay?", "actually.", "sorry!", "I mean."] {
             for repair in [false, true] {
                 XCTAssertNotNil(verdict("Call Bob, no, call Alice, \(tag) No, I don't have her number.",
                                         "Call Bob. I don't have her number.", repair: repair), tag)
             }
+        }
+    }
+
+    /// Review round 8: a real sentence end after an abbreviation, an initial
+    /// or a digit still ends the sentence.
+    func testASentenceEndAfterAnAbbreviationStillEndsIt() {
+        for end in ["at 5 p.m.", "in the U.S.", "at Acme Inc.", "at gate 5.", "and so do I."] {
+            for repair in [false, true] {
+                XCTAssertNotNil(verdict("Call Bob, no, call Alice \(end) No, I don't have her number.",
+                                        "Call Bob. I don't have her number.", repair: repair), end)
+            }
+        }
+        XCTAssertNil(verdict("I live in the U.S. No, Canada.", "I live in Canada.", repair: false))
+    }
+
+    /// Review round 8: "no" and "wait" pause before the new option whatever the mark.
+    func testAnExclaimedOrAskedMarkerStillCorrects() {
+        for input in ["Take two pills, no! One pill before bed.", "Take two pills, no? One pill before bed.",
+                      "Take two pills, wait! One pill before bed."] {
+            XCTAssertEqual(verdict(input, "Take two pills before bed.", repair: true), .wrongOption, input)
+            XCTAssertNil(verdict(input, "Take one pill before bed.", repair: false), input)
         }
     }
 

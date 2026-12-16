@@ -195,6 +195,43 @@ def bundled_libraries(otool_output: str) -> set[str]:
     return names
 
 
+def link_command_libraries(link_list: Path) -> set[str]:
+    """The `-l` and `-framework` names of the command SwiftPM links the app
+    with: the one in its build manifest that reads `link_list`. A static
+    library from a binary target leaves no object in the link list and no
+    load command in the executable; it is named here (round 5)."""
+    wanted = f"@{link_list.resolve()}"
+    for manifest in sorted((ROOT / ".build").glob("*.yaml")):
+        for raw in re.findall(r"^    args: (\[.*\])$", manifest.read_text(), flags=re.M):
+            args = json.loads(raw)
+            if wanted not in args:
+                continue
+            names = set()
+            for flag, value in zip(args, args[1:]):
+                if flag == "-framework":
+                    names.add(value)
+            names |= {a[2:] for a in args if a.startswith("-l") and len(a) > 2}
+            return names
+    raise NoticeError(f"no link command in {ROOT / '.build'}/*.yaml reads {link_list}: build before packaging notices")
+
+
+def artifact_libraries(resolved: Path) -> dict[str, str]:
+    """Library name -> package identity, for every framework or static or
+    dynamic library inside a binary target's XCFramework: SwiftPM's
+    downloaded artifacts, and XCFrameworks a pinned checkout carries."""
+    roots = [(d.name, d) for d in (ROOT / ".build/artifacts").glob("*") if d.is_dir() and d.name != "extract"]
+    roots += [(p["identity"], CHECKOUTS / checkout_name(p)) for p in json.loads(resolved.read_text()).get("pins", [])]
+    owners = {}
+    for identity, root in roots:
+        for xcf in root.rglob("*.xcframework"):
+            for item in xcf.rglob("*"):
+                if item.suffix == ".framework":
+                    owners.setdefault(item.stem, identity)
+                elif item.name.startswith("lib") and item.suffix in (".a", ".dylib"):
+                    owners.setdefault(item.name[3:].split(".")[0], identity)
+    return owners
+
+
 def check_linked(mapping: dict, resolved: Path, link_list: Path, executable: Path | None = None) -> None:
     """What the linker was given and what the executable loads decide what
     ships, never the mapping's word for it: every module in the app's link
@@ -211,11 +248,18 @@ def check_linked(mapping: dict, resolved: Path, link_list: Path, executable: Pat
         if not executable.is_file():
             raise NoticeError(f"executable {executable} is missing: build before packaging notices")
         modules |= linked_frameworks(executable)
+    # Libraries the link command names that a binary target provides; the
+    # rest of its -l/-framework names are the SDK's (Foundation, c++).
+    artifacts = artifact_libraries(resolved)
+    linked_artifacts = {n for n in link_command_libraries(link_list) if n in artifacts}
     owner = {t: "Reed" for t in package_targets(ROOT)}
     for pin in json.loads(resolved.read_text()).get("pins", []):
         for t in package_targets(CHECKOUTS / checkout_name(pin)):
             owner.setdefault(t, pin["identity"])
     excluded = {e["identity"] for e in mapping.get("excluded_packages", [])}
+    for name in sorted(linked_artifacts):
+        if artifacts[name] in excluded:
+            raise NoticeError(f"excluded package {artifacts[name]!r} is linked (library {name}): map its notices")
     for module in sorted(modules):
         if module not in owner:
             raise NoticeError(f"linked module {module} belongs to no pinned package")

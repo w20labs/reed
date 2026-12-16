@@ -305,8 +305,37 @@ class NoticePackagerTests(unittest.TestCase):
         self.sync_hashes()
         self.link_list = self.dir / "Objects.LinkFileList"
         self.link_list.write_text("".join(f"/x/release/{m}.build/a.o\n" for m in linked_modules))
+        self.write_link_command([])
         targets = {self.dir: {"Reed"}, self.checkouts / "libalpha": {"Alpha"}, self.checkouts / "libbeta": {"Beta"}}
         self.pn.package_targets = lambda root: targets[Path(root)]
+
+    def write_link_command(self, flags):
+        """SwiftPM's build manifest, holding the command that links the app."""
+        (self.dir / ".build").mkdir(exist_ok=True)
+        args = ["swiftc", *flags, "-framework", "Foundation", "-lc++", f"@{self.link_list.resolve()}", "-o", "Reed"]
+        (self.dir / ".build/release.yaml").write_text(
+            'commands:\n  "C.Reed-release.exe":\n    tool: shell\n    args: ' + json.dumps(args) + "\n")
+
+    def test_an_excluded_static_library_on_the_link_command_blocks_packaging(self):
+        # Round 5: a static-only XCFramework leaves no object in the link
+        # list and no load command; the link command names it.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        lib = self.dir / ".build/artifacts/libbeta/Fast/Fast.xcframework/macos-arm64"
+        lib.mkdir(parents=True)
+        (lib / "libfastbeta.a").write_bytes(b"!<arch>\n")
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.pn.package(self.resources, link_list=self.link_list)        # not on the link command: fine
+        self.write_link_command(["-lfastbeta"])
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(library fastbeta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_a_link_list_no_link_command_reads_is_an_error(self):
+        self.add_beta()
+        (self.dir / ".build/release.yaml").unlink()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no link command"):
+            self.pn.package(self.resources, link_list=self.link_list)
 
     def test_swapped_revisions_between_components_block_packaging(self):
         self.add_beta()

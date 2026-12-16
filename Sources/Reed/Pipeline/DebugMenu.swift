@@ -48,6 +48,7 @@ struct DebugMenuSection: View {
 
     private var cleanupLine: String {
         guard cleanupTier == .ai else { return cleanupTier.label }
+        if LocalCleanup.qwenServes { return "Qwen 3.5 (4B) ready" }
         if #available(macOS 26.0, *) {
             return AICleanup.isAvailable ? "on-device AI ready" : "AI unavailable (\(AICleanup.unavailableReason ?? "?")) → basic"
         }

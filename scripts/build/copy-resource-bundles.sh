@@ -14,6 +14,8 @@ resources=${2:?app Resources dir}
 # Reviewed and shipped: each one's licence is in third-party-notices.json.
 SHIPPED=(
     "KeyboardShortcuts_KeyboardShortcuts.bundle"
+    "swift-crypto_Crypto.bundle"
+    "swift-transformers_Hub.bundle"
 )
 # Reviewed and never shipped. FluidAudio's LuxTTS pronunciation data is
 # GPL-3.0-or-later and serves only its text-to-speech, which Reed never calls;

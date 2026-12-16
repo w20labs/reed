@@ -1,0 +1,18 @@
+Qwen3.5-4B cleanup model
+========================
+
+Reed can clean dictated text with Qwen3.5-4B, run on the Mac's GPU through
+MLX. Reed does not ship the model: on first use it downloads the files below
+from Hugging Face to ~/Library/Application Support/Reed/CleanupModels/.
+
+Model:      mlx-community/Qwen3.5-4B-4bit, revision
+            0e7ffd5c629ef7719d4cbc04069232580bfa9d9c (a 4-bit MLX conversion)
+Base model: Qwen/Qwen3.5-4B by the Qwen team, Alibaba Cloud, revision
+            851bf6e806efd8d0a36b00ddf55e13ccb7b8cd0a
+License:    Apache License, Version 2.0
+            https://www.apache.org/licenses/LICENSE-2.0
+            https://huggingface.co/Qwen/Qwen3.5-4B/blob/main/LICENSE
+
+Changes made by Reed: none to the weights. Reed sends its own cleanup
+instructions to the model and accepts only edits that delete words or change
+capitalization, punctuation and spacing.

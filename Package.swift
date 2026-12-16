@@ -16,6 +16,13 @@ let package = Package(
         // The speech model: NVIDIA Parakeet (CoreML on the ANE), the one
         // recognizer since P15 (2026-09-02). Apache 2.0, macOS 14+.
         .package(url: "https://github.com/FluidInference/FluidAudio", from: "0.1.0"),
+        // Local cleanup model (Qwen3.5-4B, MLX on the GPU) — see
+        // Sources/Reed/LocalASR/MLXCleanup.swift. mlx-swift is pinned EXACTLY:
+        // SwiftPM cannot compile MLX's Metal kernels, so build-app.sh ships the
+        // default.metallib of the same release, and the two must match.
+        .package(url: "https://github.com/ml-explore/mlx-swift", exact: "0.31.4"),
+        .package(url: "https://github.com/ml-explore/mlx-swift-lm", exact: "3.31.4"),
+        .package(url: "https://github.com/huggingface/swift-transformers", exact: "1.4.0"),
     ],
     targets: [
         // Obj-C shim: Swift cannot catch NSExceptions, and AVAudioEngine
@@ -29,6 +36,9 @@ let package = Package(
                 .product(name: "Sparkle", package: "Sparkle"),
                 .product(name: "onnxruntime", package: "onnxruntime-swift-package-manager"),
                 .product(name: "FluidAudio", package: "FluidAudio"),
+                .product(name: "MLXLLM", package: "mlx-swift-lm"),
+                .product(name: "MLXLMCommon", package: "mlx-swift-lm"),
+                .product(name: "Tokenizers", package: "swift-transformers"),
             ],
             path: "Sources/Reed"
         ),

@@ -46,7 +46,7 @@ Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macO
 
 Dictation has no network path: no audio, no transcripts, no requests. The app's network gate (`GateURLProtocol`) enforces it, and you can confirm it with any network monitor, such as Little Snitch.
 
-The network is used for two things only: downloading the speech model (from Hugging Face) and checking for updates (Sparkle, from Reed's release bucket). Like any web request, those carry your Mac's IP address, and the update check names the app and Sparkle versions in its user agent. Details: [what Reed collects](https://reed.w20.ai/legal/what-we-collect).
+The network is used for three things only: downloading the speech model and, when chosen in Settings › Cleanup, the Qwen cleanup model (both from Hugging Face), and checking for updates (Sparkle, from Reed's release bucket). Like any web request, those carry your Mac's IP address, and the update check names the app and Sparkle versions in its user agent. Details: [what Reed collects](https://reed.w20.ai/legal/what-we-collect).
 
 ## How it works
 
@@ -60,7 +60,7 @@ While you talk, Reed splits the recording at pauses and processes each piece on 
 
 **Which languages does it understand?** English, today. Other languages are not supported yet.
 
-**Does it work offline?** Yes. After the one-time model download, dictation and cleanup need no connection.
+**Does it work offline?** Yes. After the one-time model downloads, dictation and cleanup need no connection.
 
 **Can I use the Fn key?** Not alone. Use a modifier hold (like the default <kbd>⌃</kbd><kbd>⌥</kbd>) or a modifier plus a letter.
 

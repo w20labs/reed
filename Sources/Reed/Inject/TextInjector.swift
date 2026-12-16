@@ -25,7 +25,7 @@ final class TextInjector {
     /// The receipt of the last `inject`.
     private(set) var lastReceipt: Receipt?
 
-    private let restorer = ClipboardRestorer()
+    private let restorer = ClipboardRestorer.shared
 
     @discardableResult
     func inject(_ text: String) -> Receipt {
@@ -180,14 +180,21 @@ final class TextInjector {
         }
     }
 
-    private func synthesizeCommandV() {
+    /// Posts ⌘V and says whether it did. Trust is read again here, at the
+    /// post: revoked since `deliver` sampled it, macOS would drop the event
+    /// and the dictation must stay on the clipboard (review of PR #30).
+    private func synthesizeCommandV() -> Bool {
+        guard AXIsProcessTrusted() else {
+            ilog.info("AX trust gone before ⌘V")
+            return false
+        }
         let source = CGEventSource(stateID: .hidSystemState)
         let vKey: CGKeyCode = 0x09 // V
 
         guard let down = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: true),
               let up = CGEvent(keyboardEventSource: source, virtualKey: vKey, keyDown: false) else {
             ilog.error("CGEvent creation failed")
-            return
+            return false
         }
         down.flags = .maskCommand
         up.flags = .maskCommand
@@ -195,6 +202,7 @@ final class TextInjector {
         down.post(tap: .cghidEventTap)
         up.post(tap: .cghidEventTap)
         ilog.info("posted ⌘V CGEvents")
+        return true
     }
 
     static func ensureAccessibilityPermission(prompt: Bool) -> Bool {

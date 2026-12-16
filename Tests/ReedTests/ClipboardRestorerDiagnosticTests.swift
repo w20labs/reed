@@ -21,7 +21,7 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
     override func tearDown() { board.releaseGlobally() }
 
     private func paste(_ text: String) {
-        restorer.deliver(text, on: board, trusted: true, pressPaste: {}) { delay, check in
+        restorer.deliver(text, on: board, trusted: true, pressPaste: { true }) { delay, check in
             pending.append { check() }
             XCTAssertTrue(ClipboardRestorer.checkDelays.contains(delay))
         }

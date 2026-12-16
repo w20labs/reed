@@ -121,6 +121,7 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
         restorer.deliver(text, on: board, trusted: true, pressPaste: {
             pressed = true
             XCTAssertEqual(self.board.string(forType: .string), text, "⌘V is pressed with the dictation on the clipboard")
+            return true
         }) { _, check in checks.append(check) }
         XCTAssertTrue(pressed)
         return Array(checks[first...])
@@ -152,7 +153,7 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
 
     func testAnUntrustedDeliveryCancelsEveryPendingRestore() {
         let one = paste("same")
-        restorer.deliver("same", on: board, trusted: false, pressPaste: { XCTFail("no ⌘V untrusted") }) { _, _ in
+        restorer.deliver("same", on: board, trusted: false, pressPaste: { XCTFail("no ⌘V untrusted"); return false }) { _, _ in
             XCTFail("an untrusted delivery schedules no restore")
         }
         one.forEach { $0() }
@@ -160,7 +161,7 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
     }
 
     func testAPasteAfterAnUntrustedDeliveryKeepsTheDelivery() {
-        restorer.deliver("delivered", on: board, trusted: false, pressPaste: {}) { _, _ in }
+        restorer.deliver("delivered", on: board, trusted: false, pressPaste: { true }) { _, _ in }
         paste("next").forEach { $0() }
         XCTAssertEqual(board.string(forType: .string), "delivered", "the untrusted delivery is the user's only copy")
     }

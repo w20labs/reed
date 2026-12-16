@@ -166,6 +166,7 @@ struct RecentDictationsCard: View {
 
     func copy(_ entry: RecentDictation) {
         let pasteboard = NSPasteboard.general
+        ClipboardRestorer.shared.cancelPendingRestores()
         pasteboard.clearContents()
         pasteboard.setString(entry.text, forType: .string)
         copiedID = entry.id

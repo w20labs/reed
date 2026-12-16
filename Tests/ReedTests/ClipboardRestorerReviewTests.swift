@@ -69,7 +69,7 @@ final class ClipboardRestorerReviewTests: XCTestCase {
 
         // TextInjector's untrusted path, through the production seam: the
         // same dictation left on the clipboard as the only delivery.
-        restorer.deliver("dictation", on: board, trusted: false, pressPaste: { XCTFail("no ⌘V untrusted") }) { _, _ in
+        restorer.deliver("dictation", on: board, trusted: false, pressPaste: { XCTFail("no ⌘V untrusted"); return false }) { _, _ in
             XCTFail("an untrusted delivery schedules no restore")
         }
         checks.forEach { $0() }

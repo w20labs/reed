@@ -362,6 +362,14 @@ class NoticePackagerTests(unittest.TestCase):
         with self.assertRaisesRegex(self.pn.NoticeError, "Unknown belongs to no pinned package"):
             self.pn.package(self.resources, link_list=self.link_list, executable=exe)
 
+    def test_load_commands_name_bundled_frameworks_and_dylibs_not_the_swift_runtime(self):
+        out = ("/x/Reed:\n"
+               "\t@rpath/Sparkle.framework/Versions/B/Sparkle (compatibility version 1.6.0)\n"
+               "\t@rpath/libswiftCompatibilitySpan.dylib (compatibility version 1.0.0)\n"
+               "\t@rpath/libonnx.1.dylib (compatibility version 1.0.0)\n"
+               "\t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)\n")
+        self.assertEqual(self.pn.bundled_libraries(out), {"Sparkle", "onnx"})
+
     def test_tests_folders_are_not_shipped_so_not_checked(self):
         (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)
         (self.checkouts / "libalpha/Tests/vendor/NOTICE").write_text("x\n")

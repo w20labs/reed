@@ -187,6 +187,45 @@ final class MLXCleanupLifecycleTests: XCTestCase {
         XCTAssertEqual(status.phase, .failed, "Remove replaced the retry state")
     }
 
+    /// Round 4: Qwen chosen again while Remove's own unload was still
+    /// publishing. The new load must void Remove however early it starts.
+    @MainActor
+    func testRemoveIsVoidWhenQwenIsChosenAgainDuringItsUnload() async throws {
+        let loader = Gate(), publishing = Gate()
+        let status = CleanupModelStatus()
+        let calls = Box(0)
+        let holdNextUnloadPublish = Box(false)
+        let weights = directory.appending(path: "model.safetensors")
+        let cleanup = MLXCleanup(directory: directory, seams: MLXCleanup.Seams(
+            fetch: { _, _ in },
+            load: { _ in
+                calls.update { $0 += 1 }
+                if calls.get == 1 { await loader.pass(); return Echo() }
+                throw Failure()
+            },
+            publish: { phase, generation in
+                if phase == .absent || phase == .downloaded, holdNextUnloadPublish.get {
+                    holdNextUnloadPublish.set(false)
+                    await publishing.pass()
+                }
+                await MainActor.run { status.apply(phase, generation: generation) }
+            },
+            wanted: { true },
+            loaded: { _ in }))
+        await cleanup.prepare()
+        await loader.waitEntered()
+        holdNextUnloadPublish.set(true)
+        let removal = Task { await cleanup.removeDownload() }   // Remove, held inside its unload
+        await publishing.waitEntered()
+        await cleanup.prepare()                                 // Qwen chosen again
+        while status.phase != .failed { try await Task.sleep(for: .milliseconds(1)) }
+        await publishing.release()
+        await loader.release()
+        await removal.value
+        XCTAssertTrue(FileManager.default.fileExists(atPath: weights.path), "Remove deleted the files Qwen was chosen again for")
+        XCTAssertEqual(status.phase, .failed, "Remove replaced the retry state")
+    }
+
     // MARK: - A dictation never starts a load
 
     func testAFailedLoadIsRetriedOnlyWhenAsked() async {

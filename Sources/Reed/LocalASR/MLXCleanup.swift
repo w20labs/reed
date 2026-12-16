@@ -90,8 +90,9 @@ actor MLXCleanup {
     /// reading the files (PR #33 review, round 2).
     private var workers: [Int: Task<Void, Never>] = [:]
     private var nextWorker = 0
-    /// Bumped by `unload`. A load started before it installs nothing and
-    /// publishes nothing afterwards (the user switched away mid-load).
+    /// Bumped by `unload` and by each new load. A load started before an
+    /// unload installs nothing and publishes nothing afterwards (the user
+    /// switched away mid-load); a phase from before a load is stale.
     private var generation = 0
 
     init(directory: URL, seams: Seams) {
@@ -110,6 +111,9 @@ actor MLXCleanup {
     /// already loaded or under way.
     func prepare() {
         guard generator == nil, preparing == nil else { return }
+        // Each load is a generation of its own, so a phase an older call is
+        // still publishing (an unload's) cannot land over this one's (round 4).
+        generation += 1
         let started = generation
         let seams = seams, directory = directory
         let report: @Sendable (QwenPhase) async -> Void = { await seams.publish($0, started) }
@@ -159,11 +163,13 @@ actor MLXCleanup {
     /// deleted the weights under a load still reading them; round 2: also
     /// after a switch had forgotten it; round 3: after Qwen was chosen again).
     func removeDownload() async {
-        await unload()
-        // Captured before the wait: a load started after it means Qwen was
-        // chosen again, which voids this Remove even if that load already
-        // ended (round 3: a failed newer load let it delete and publish .absent).
+        // Captured before the first await, the unload's included: a load
+        // started after it means Qwen was chosen again, which voids this
+        // Remove even if that load already ended (round 3: a failed newer
+        // load let it delete and publish .absent; round 4: one started while
+        // the unload was still publishing).
         let started = nextWorker
+        await unload()
         for worker in Array(workers.values) { await worker.value }
         // A load started while that one wound down owns the files now.
         guard nextWorker == started, preparing == nil, generator == nil, workers.isEmpty else { return }

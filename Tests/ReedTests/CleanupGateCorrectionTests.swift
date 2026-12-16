@@ -104,6 +104,19 @@ final class CleanupGateCorrectionTests: XCTestCase {
         }
     }
 
+    /// Review round 4: a mention of the new option somewhere near is not the
+    /// new option kept. Only a re-spoken frame, in order, or a restatement
+    /// kept right after the deletion excuses deleting both options.
+    func testANearbyMentionDoesNotStandInForTheNewOption() {
+        for repair in [false, true] {
+            XCTAssertNotNil(verdict("Add Bob, no, Alice, and call Alice.", "Call Alice.", repair: repair))
+            // The old option's own words are deleted too: not a kept frame.
+            XCTAssertNotNil(verdict("Leave it in the box, no, on the box until Friday.", "Leave it until Friday.", repair: repair))
+            XCTAssertNotNil(verdict("Alice is waiting, so send the file to Bob, no, send the file to Alice before noon.",
+                                    "Alice is waiting, so send the file before noon.", repair: repair))
+        }
+    }
+
     /// Review round 3: a dash, tab or no-break space before the comma is
     /// still the pause that makes "no" a marker.
     func testAPauseAfterADashOrAnyWhitespaceStillCounts() {
@@ -121,6 +134,11 @@ final class CleanupGateCorrectionTests: XCTestCase {
             XCTAssertEqual(verdict("Guard the door. Wait for me outside.", "Guard the door. For me outside.", repair: repair),
                            .unlicensedDeletion)
             XCTAssertNotNil(verdict("That works. No, I don't think so.", "That works. I don't think so.", repair: repair))
+            // Round 4: an opener kept before it, or an ellipsis ending the sentence.
+            XCTAssertEqual(verdict("Guard the door. Well, wait for me outside.", "Guard the door. Well, for me outside.",
+                                   repair: repair), .unlicensedDeletion)
+            XCTAssertEqual(verdict("Guard the door… Wait for me outside.", "Guard the door… For me outside.", repair: repair),
+                           .unlicensedDeletion)
         }
     }
 

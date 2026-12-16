@@ -57,7 +57,13 @@ extension CleanupGate {
     static func leadsWithLiteral(_ span: Range<Int>, _ tokens: [String], pauses: [Int: Character]) -> Bool {
         // A sentence opening inside the chunk is a start too (round 3:
         // "Guard the door. Wait for me outside.").
-        let opensSentence = span.lowerBound == 0 || pauses[span.lowerBound - 1].map { ".!?".contains($0) } == true
+        // Kept openers before it do not move the start (round 4: "Well, wait
+        // for me" with "Well" kept), and an ellipsis ends a sentence too.
+        var start = span.lowerBound
+        while start > 0, !endsSentence(start - 1, pauses), openers.contains(tokens[start - 1]) || fillers.contains(tokens[start - 1]) {
+            start -= 1
+        }
+        let opensSentence = start == 0 || endsSentence(start - 1, pauses)
         guard opensSentence,
               let head = span.first(where: { !openers.contains(tokens[$0]) && !fillers.contains(tokens[$0]) }) else { return false }
         if tokens[head] == "no" { return true }
@@ -97,6 +103,10 @@ extension CleanupGate {
             && span.contains { cue($0) && ["no", "wait", "sorry", "mean", "scratch", "rather"].contains(input[$0]) }
     }
 
+    static func endsSentence(_ i: Int, _ pauses: [Int: Character]) -> Bool {
+        pauses[i].map { ".!?…".contains($0) } ?? false
+    }
+
     /// The "that" of "scratch that": part of the marker, not an option.
     static func endsMarker(_ i: Int, _ input: [String]) -> Bool {
         input[i] == "that" && i > 0 && input[i - 1] == "scratch"
@@ -127,20 +137,26 @@ extension CleanupGate {
         // The old option kept in some placement, the new one deleted.
         let keepsOld = { (window: Range<Int>) in window.first(where: cue).map { first in !window.contains { $0 < first && content($0) } } }
         if windows.contains(where: { tail($0) == true && keepsOld($0) == true }) { return true }
-        // Both deleted in every placement: the tail may only be a frame,
-        // re-spoken from the old option's sentence ("Bob. Wait, no, send it
-        // to Alice") or restated as it is kept right after ("on 5:00 PM, at
-        // 5:00 PM"), never a word that is merely said again later ("…about
-        // Alice", round 3). A tail of function words alone must match too
-        // ("in, no, on until Friday", round 3).
-        let stop = { (i: Int) in pauses[i].map { ".!?".contains($0) } ?? false }
+        // Both deleted in every placement: the tail may only be a frame
+        // re-spoken, in order, from the words kept before it in the sentence ("Bob. Wait, no,
+        // send it to Alice"), with whatever is left restated by the words kept
+        // right after the deletion ("on 5:00 PM, at 5:00 PM"). A mention
+        // elsewhere is not the new option kept ("Add Bob, no, Alice, and call
+        // Alice", rounds 3 and 4). Function words count when they are all
+        // the tail has ("in, no, on until Friday").
         guard let last = span.last(where: cue) else { return false }
-        let saidTail = span.filter { $0 > last && content($0) }
-        let opens = (0..<span.lowerBound).last(where: stop).map { $0 + 1 } ?? 0
-        let closes = (last..<input.count).first(where: stop).map { $0 + 1 } ?? input.count
-        let next = input[span.upperBound..<min(max(span.upperBound, closes), span.upperBound + saidTail.count)]
-        let said = Set(input[opens..<span.lowerBound]).union(next)
-        let words = saidTail.filter { !functionWords.contains(input[$0]) }
-        return (words.isEmpty ? saidTail : words).contains { !said.contains(input[$0]) }
+        let opens = (0..<span.lowerBound).last(where: { endsSentence($0, pauses) }).map { $0 + 1 } ?? 0
+        let said = span.filter { $0 > last && content($0) }
+        let words = said.filter { !functionWords.contains(input[$0]) }
+        let counted = words.isEmpty ? Set(said) : Set(words)
+        let counts = { (i: Int) in words.isEmpty || !functionWords.contains(input[i]) }
+        var frame = (opens..<span.lowerBound).filter(counts).map { input[$0] }[...]
+        var rest = said.filter(counted.contains).map { input[$0] }[...]
+        while let word = rest.first, let at = frame.firstIndex(of: word) {
+            frame = frame[(at + 1)...]
+            rest = rest.dropFirst()
+        }
+        let kept = (span.upperBound..<input.count).filter(counts).prefix(rest.count).map { input[$0] }
+        return Array(rest) != kept
     }
 }

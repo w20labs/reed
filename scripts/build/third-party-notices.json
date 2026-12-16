@@ -14,7 +14,7 @@
     "`selection` below is the product set those digests were reviewed against —",
     "a record for the next reviewer, not itself the enforcement."
   ],
-  "pin_digest": "0fefb7e778473ba7330cf7d86bda469641b505c3ddd021dfcaeae43934464b1a",
+  "pin_digest": "02813fe0299c8429a09c9e64892987d9f325030304218eeb0269668a8d1634cb",
   "components": [
     {
       "id": "keyboardshortcuts",
@@ -55,7 +55,7 @@
     },
     {
       "id": "onnxruntime-swift-package-manager",
-      "pin": "b7fb7f7dea8a2469e6335d95a61b8f36d0dc83b2",
+      "pin": "9366a7c8120c9db8d03c645d0737a28cc138d466",
       "selected": "product onnxruntime -> target OnnxRuntimeBindings (source) + binaryTarget onnxruntime (pod archive)",
       "notices": [
         {
@@ -170,5 +170,5 @@
     "Sparkle:Sparkle",
     "onnxruntime-swift-package-manager:onnxruntime"
   ],
-  "manifest_digest": "f44c8b569959126cebb096eff149c27e17bc4b58dd60d7b51436feb4e8f86347"
+  "manifest_digest": "bf984e0ba030e8fdd7b63550e5fd5399311b3f68d5384e4e386f58932f764859"
 }

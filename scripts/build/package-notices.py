@@ -175,12 +175,23 @@ def linked_frameworks(executable: Path) -> set[str]:
     out = subprocess.run(["otool", "-L", str(executable)], capture_output=True, text=True)
     if out.returncode != 0:
         raise NoticeError(f"could not read the load commands of {executable}: {out.stderr.strip()[:300]}")
+    return bundled_libraries(out.stdout)
+
+
+def bundled_libraries(otool_output: str) -> set[str]:
+    """Names of the `@rpath` frameworks and dylibs in `otool -L` output. The
+    Swift runtime's back-deployment dylibs (libswift*, e.g.
+    libswiftCompatibilitySpan) come with the toolchain, not a package."""
     names = set()
-    for line in out.stdout.splitlines()[1:]:
+    for line in otool_output.splitlines()[1:]:
         path = line.strip().split(" (", 1)[0]
-        if path.startswith(("@rpath/", "@executable_path/", "@loader_path/")):
-            framework = re.search(r"([^/]+)\.framework/", path)
-            names.add(framework.group(1) if framework else Path(path).name.split(".")[0].removeprefix("lib"))
+        if not path.startswith(("@rpath/", "@executable_path/", "@loader_path/")):
+            continue
+        framework = re.search(r"([^/]+)\.framework/", path)
+        if framework:
+            names.add(framework.group(1))
+        elif not Path(path).name.startswith("libswift"):
+            names.add(Path(path).name.split(".")[0].removeprefix("lib"))
     return names
 
 

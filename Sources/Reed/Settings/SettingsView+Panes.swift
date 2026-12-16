@@ -191,6 +191,7 @@ extension SettingsView {
                     .font(SettingsType.rowSubtitle)
                     .foregroundStyle(.secondary)
                 Button {
+                    ClipboardRestorer.shared.cancelPendingRestores()
                     NSPasteboard.general.clearContents()
                     NSPasteboard.general.setString("\(appVersion) (\(buildNumber))", forType: .string)
                 } label: {

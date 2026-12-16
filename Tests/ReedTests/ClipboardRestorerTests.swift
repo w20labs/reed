@@ -10,10 +10,12 @@ import XCTest
 final class ClipboardRestorerTests: XCTestCase {
     private var board: NSPasteboard!
     private var checks: [(TimeInterval, () -> Void)] = []
+    private var clock = ClipboardTestClock()
 
     override func setUp() {
         board = NSPasteboard(name: .init("reed-tests-\(UUID().uuidString)"))
         checks = []
+        clock = ClipboardTestClock()
     }
 
     override func tearDown() {
@@ -40,13 +42,13 @@ final class ClipboardRestorerTests: XCTestCase {
         let paste = restorer.begin(text, on: board)
         XCTAssertEqual(board.string(forType: .string), text)
         let first = checks.count
-        restorer.scheduleRestore(paste) { delay, check in checks.append((delay, check)) }
+        restorer.scheduleRestore(paste) { delay, check in checks.append((delay, clock.onTime(delay, check))) }
         return checks[first...].map(\.1)
     }
 
     func testAnEchoOfTheDictationStillRestoresTheUsersClipboard() {
         copyUserText()
-        let restorer = ClipboardRestorer()
+        let restorer = clock.restorer()
         let pending = paste("the dictation", with: restorer)
         echo()
         pending.first?()
@@ -56,7 +58,7 @@ final class ClipboardRestorerTests: XCTestCase {
 
     func testAnEchoAfterTheFirstRestoreIsRestoredAgain() {
         copyUserText()
-        let restorer = ClipboardRestorer()
+        let restorer = clock.restorer()
         let pending = paste("the dictation", with: restorer)
         XCTAssertEqual(checks.map(\.0), ClipboardRestorer.checkDelays)
         guard pending.count >= 2 else { return XCTFail("one check cannot catch an echo after the restore") }
@@ -70,7 +72,7 @@ final class ClipboardRestorerTests: XCTestCase {
 
     func testANewCopyDuringThePasteIsNeverOverwritten() {
         copyUserText()
-        let restorer = ClipboardRestorer()
+        let restorer = clock.restorer()
         let pending = paste("the dictation", with: restorer)
         copyUserText("copied just now")
         pending.forEach { $0() }
@@ -79,12 +81,11 @@ final class ClipboardRestorerTests: XCTestCase {
 
     func testALaterPasteOwnsTheClipboard() {
         copyUserText()
-        var now: TimeInterval = 0
-        let restorer = ClipboardRestorer(clock: { now })
+        let restorer = clock.restorer()
         let older = paste("same words", with: restorer)
         older.first?()
         // A second dictation of the same words, 0.1 s before the first one's last check.
-        now = 0.9
+        clock.now = 0.9
         let newer = paste("same words", with: restorer)
         older.dropFirst().forEach { $0() }
         XCTAssertEqual(board.string(forType: .string), "same words", "the older paste must not restore under the newer one")
@@ -94,7 +95,7 @@ final class ClipboardRestorerTests: XCTestCase {
 
     func testAnEmptyClipboardStaysEmpty() {
         board.clearContents()
-        let restorer = ClipboardRestorer()
+        let restorer = clock.restorer()
         paste("the dictation", with: restorer).forEach { $0() }
         XCTAssertNil(board.string(forType: .string))
         XCTAssertTrue(board.pasteboardItems?.isEmpty ?? true)
@@ -107,8 +108,8 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
     private var board: NSPasteboard!
     private var checks: [() -> Void] = []
     /// The restorer's clock, set by each test.
-    private var now: TimeInterval = 0
-    private lazy var restorer = ClipboardRestorer(clock: { [unowned self] in now })
+    private let clock = ClipboardTestClock()
+    private lazy var restorer = clock.restorer()
 
     override func setUp() {
         board = NSPasteboard(name: .init("reed-tests-\(UUID().uuidString)"))
@@ -126,7 +127,7 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
             pressed = true
             XCTAssertEqual(self.board.string(forType: .string), text, "⌘V is pressed with the dictation on the clipboard")
             return true
-        }) { _, check in checks.append(check) }
+        }) { delay, check in checks.append(self.clock.onTime(delay, check)) }
         XCTAssertTrue(pressed)
         return Array(checks[first...])
     }
@@ -149,7 +150,7 @@ final class ClipboardRestorerSupersedeTests: XCTestCase {
     func testAPasteAfterTheWindowSnapshotsTheClipboardAsItIs() {
         paste("one").forEach { $0() }
         // The window is over; the user copies text equal to the dictation.
-        now = 2
+        clock.now = 2
         board.clearContents()
         board.setString("one", forType: .string)
         paste("two").forEach { $0() }

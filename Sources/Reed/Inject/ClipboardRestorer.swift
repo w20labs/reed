@@ -25,13 +25,25 @@ final class ClipboardRestorer {
     /// pending restore (`cancelPendingRestores()`).
     static let shared = ClipboardRestorer()
 
-    /// Plain-text types, and how each encodes its text. Clipboard managers'
-    /// `org.nspasteboard.*` markers ride along without changing the item.
-    static let plainTextEncodings: [String: String.Encoding] = [
-        NSPasteboard.PasteboardType.string.rawValue: .utf8, "NSStringPboardType": .utf8,
-        "public.plain-text": .utf8, "public.utf16-plain-text": .utf16,
-        "public.utf16-external-plain-text": .utf16,
+    /// Plain-text types, and the byte order a BOM-less UTF-16 payload has
+    /// (nil: UTF-8). `public.utf16-plain-text` is native order (Reed runs on
+    /// Apple Silicon: little-endian); the external form is big-endian.
+    /// Clipboard managers' `org.nspasteboard.*` markers ride along without
+    /// changing the item.
+    static let plainTextUTF16Order: [String: String.Encoding?] = [
+        NSPasteboard.PasteboardType.string.rawValue: nil, "NSStringPboardType": nil, "public.plain-text": nil,
+        "public.utf16-plain-text": .utf16LittleEndian, "public.utf16-external-plain-text": .utf16BigEndian,
     ]
+
+    /// Decodes one plain-text representation; a BOM decides UTF-16 order
+    /// when present.
+    static func decode(_ data: Data, utf16Order: String.Encoding?) -> String? {
+        guard let order = utf16Order else { return String(data: data, encoding: .utf8) }
+        let bom = data.prefix(2)
+        if bom == Data([0xFF, 0xFE]) { return String(data: data.dropFirst(2), encoding: .utf16LittleEndian) }
+        if bom == Data([0xFE, 0xFF]) { return String(data: data.dropFirst(2), encoding: .utf16BigEndian) }
+        return String(data: data, encoding: order)
+    }
 
     /// When the clipboard is checked after the paste. The second check
     /// catches an echo that lands after the first restore (+0.41 s seen).
@@ -41,6 +53,10 @@ final class ClipboardRestorer {
     /// app may still be reading that paste's dictation, and that paste's own
     /// checks follow.
     static let newerPasteGrace: TimeInterval = 0.15
+
+    /// Absorbs floating-point rounding at the grace and window edges, so the
+    /// same interval decides the same way whatever the clock's origin.
+    static let tolerance: TimeInterval = 1e-6
 
     /// A dictation counts as Reed's until its last check (plus timer slack).
     static let window: TimeInterval = (checkDelays.last ?? 1) + 0.05
@@ -69,7 +85,7 @@ final class ClipboardRestorer {
             self.started = started
         }
 
-        func isOpen(at time: TimeInterval) -> Bool { time <= started + ClipboardRestorer.window }
+        func isOpen(at time: TimeInterval) -> Bool { time <= started + ClipboardRestorer.window + ClipboardRestorer.tolerance }
     }
 
     /// Seconds on a monotonic clock; a settable clock in tests.
@@ -94,8 +110,8 @@ final class ClipboardRestorer {
         guard let items = pasteboard.pasteboardItems, items.count == 1 else { return nil }
         var text: [UInt8]?
         for type in items[0].types where !type.rawValue.hasPrefix("org.nspasteboard.") {
-            guard let encoding = plainTextEncodings[type.rawValue], let data = items[0].data(forType: type),
-                  let decoded = String(data: data, encoding: encoding) else { return nil }
+            guard let order = plainTextUTF16Order[type.rawValue], let data = items[0].data(forType: type),
+                  let decoded = decode(data, utf16Order: order) else { return nil }
             let bytes = Array(decoded.utf8)
             if let text, text != bytes { return nil }
             text = bytes
@@ -208,22 +224,25 @@ final class ClipboardRestorer {
 
     /// Restores the user's clipboard (the latest paste's snapshot) while it
     /// holds a dictation still in its window, unless a newer paste's ⌘V is
-    /// still landing. Judged at the check's scheduled time: when it was
-    /// meant to run, which the timer meets in the app and the recorder in
-    /// tests.
+    /// still landing. Judged when the check actually runs: a late timer must
+    /// see the pastes and the time that are real by then (review of PR #30).
+    /// After a paste's last check, it and every older paste are dropped, so
+    /// no snapshot outlives its window in memory.
     @discardableResult
     func restoreIfStillOurs(_ paste: Paste, scheduled: TimeInterval) -> Check {
-        let board = paste.pasteboard, time = paste.started + scheduled
+        let board = paste.pasteboard, time = clock()
         let itemsBefore = board.pasteboardItems?.count ?? 0, changeBefore = board.changeCount
         let current = board.string(forType: .string)
         let live = recent.filter { $0.pasteboard == board && $0.started <= time }
         let ours = Self.holdsOnly(live.filter { $0.isOpen(at: time) }.map(\.text), on: board)
         let action: CheckAction
+        var restoredItems = paste.saved.count
         if paste.generation != generation || !recent.contains(where: { $0 === paste }) {
             action = .superseded
-        } else if let latest = live.last, time - latest.started < Self.newerPasteGrace {
+        } else if let latest = live.last, time - latest.started < Self.newerPasteGrace - Self.tolerance {
             action = .superseded
         } else if ours, let latest = live.last {
+            restoredItems = latest.saved.count
             board.clearContents()
             let items = latest.saved.map { types in
                 let item = NSPasteboardItem()
@@ -237,12 +256,18 @@ final class ClipboardRestorer {
         }
         let check = Check(
             pasteID: paste.id, scheduledMs: Int((scheduled * 1000).rounded()),
-            elapsedMs: Int(((clock() - paste.started) * 1000).rounded()),
-            savedItems: paste.saved.count, itemsBefore: itemsBefore, changeBefore: changeBefore,
+            elapsedMs: Int(((time - paste.started) * 1000).rounded()),
+            savedItems: restoredItems, itemsBefore: itemsBefore, changeBefore: changeBefore,
             hasText: current != nil, textMatches: ours,
             itemsAfter: board.pasteboardItems?.count ?? 0, changeAfter: board.changeCount, action: action)
+        if scheduled >= (Self.checkDelays.last ?? 0), let index = recent.firstIndex(where: { $0 === paste }) {
+            recent.removeFirst(index + 1)
+        }
         clog.info(check.line)
         onCheck?(check)
         return check
     }
+
+    /// Pastes still held (tests: nothing outlives its last check).
+    var heldPasteCount: Int { recent.count }
 }

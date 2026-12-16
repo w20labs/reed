@@ -10,8 +10,8 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
     private var checks: [Check] = []
     private var pending: [() -> Void] = []
     /// The restorer's clock, set by each test.
-    private var now: TimeInterval = 0
-    private lazy var restorer = ClipboardRestorer(clock: { [unowned self] in now })
+    private let clock = ClipboardTestClock()
+    private lazy var restorer = clock.restorer()
     private typealias Check = ClipboardRestorer.Check
 
     override func setUp() {
@@ -24,7 +24,7 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
 
     private func paste(_ text: String) {
         restorer.deliver(text, on: board, trusted: true, pressPaste: { true }) { delay, check in
-            pending.append { check() }
+            pending.append(clock.onTime(delay, check))
             XCTAssertTrue(ClipboardRestorer.checkDelays.contains(delay))
         }
     }
@@ -60,7 +60,7 @@ final class ClipboardRestorerDiagnosticTests: XCTestCase {
     func testEveryCheckIsLoggedWithItsScheduleAndPasteID() {
         board.setString("secret original", forType: .string)
         paste("secret dictation")           // 0 ms
-        now = 0.1
+        clock.now = 0.1
         paste("secret dictation two")       // 100 ms
         // In time order: 200 ms (100 ms after the newer ⌘V), 300 ms, 1 s, 1.1 s.
         for index in [0, 2, 1, 3] { pending[index]() }

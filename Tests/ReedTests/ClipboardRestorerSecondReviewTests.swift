@@ -7,12 +7,14 @@ import XCTest
 final class ClipboardRestorerSecondReviewTests: XCTestCase {
     private var board: NSPasteboard!
     private var restorer: ClipboardRestorer!
+    private var clock = ClipboardTestClock()
     /// Pending checks by paste, in schedule order (0.2 s, then 1 s).
     private var checks: [String: [() -> Void]] = [:]
 
     override func setUp() {
         board = NSPasteboard(name: .init("reed-tests-\(UUID().uuidString)"))
-        restorer = ClipboardRestorer()
+        clock = ClipboardTestClock()
+        restorer = clock.restorer()
         checks = [:]
         board.clearContents()
         board.setString("original copy", forType: .string)
@@ -22,8 +24,8 @@ final class ClipboardRestorerSecondReviewTests: XCTestCase {
     override func tearDown() { board.releaseGlobally() }
 
     private func paste(_ text: String, posted: Bool = true) {
-        restorer.deliver(text, on: board, trusted: true, pressPaste: { posted }) { _, check in
-            checks[text, default: []].append(check)
+        restorer.deliver(text, on: board, trusted: true, pressPaste: { posted }) { delay, check in
+            checks[text, default: []].append(clock.onTime(delay, check))
         }
     }
 

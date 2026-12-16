@@ -22,7 +22,7 @@
 | "The invoice came in at three thousand one hundred and sixty two dollars, due on the fifteenth of March." | The invoice came in at $3,162, due on the 15th of March. |
 | "I'm sorry, I can't make it today." | I'm sorry, I can't make it today. |
 
-Real output of Reed 0.3.2 on a Mac with Apple Intelligence, from speech made with the Mac's built-in voice. Fillers go, self-corrections resolve, numbers, amounts and dates are written the way you would type them, and what you meant to say stays. Without Apple Intelligence, a rules-based cleanup does the same kind of tidying.
+Real output of Reed 0.3.2 (Parakeet v3 with Apple Intelligence), from speech made with the Mac's built-in voice. Fillers go, self-corrections resolve, numbers, amounts and dates are written the way you would type them, and what you meant to say stays. Without Apple Intelligence, a rules-based cleanup does the same kind of tidying.
 
 ## Why Reed
 
@@ -38,9 +38,9 @@ Comparing options? See Reed next to [Wispr Flow](https://reed.w20.ai/wispr-flow-
 
 1. [Download Reed](https://reed.w20.ai/download/Reed.dmg) (or take the DMG from [GitHub Releases](https://github.com/w20labs/reed/releases/latest)) and drag it to Applications.
 2. Open it. A short setup asks for the microphone, for Accessibility (so Reed can type at your cursor), and for your shortcut (the default is holding <kbd>⌃</kbd><kbd>⌥</kbd>).
-3. Reed downloads its speech model once (about 461 MB), then you try a first dictation right in the setup window.
+3. Reed downloads its speech model once (about 617 MB), then you try a first dictation right in the setup window. On macOS 26 with 16 GB of memory or more, setup also downloads the Qwen cleanup model (3.1 GB); you can choose Apple Intelligence instead, there or later in Settings › Cleanup.
 
-Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macOS 26 with Apple Intelligence; other Macs use the rules-based cleanup automatically. Reed checks for updates itself.
+Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macOS 26: Qwen runs on the Mac itself, or Apple Intelligence when it is turned on. Other Macs use the rules-based cleanup automatically. Reed checks for updates itself.
 
 ## Privacy you can check
 
@@ -51,10 +51,23 @@ The network is used for three things only: downloading the speech model and, whe
 ## How it works
 
 <p align="center">
-  <img src="docs/media/how-reed-works.svg" width="860" alt="How Reed works: hold the shortcut and speak; Reed records, splits the recording at pauses, and sends each segment through on-device denoising, Parakeet v3 recognition and cleanup while you keep talking; on release the segments are joined in order and typed at your cursor. Nothing leaves the Mac.">
+  <img src="docs/media/how-reed-works.svg" width="860" alt="How Reed works: hold the shortcut and speak; Reed records, splits the recording at pauses, and sends each segment through on-device denoising, Parakeet Ultra recognition and cleanup while you keep talking; on release the segments are joined in order and typed at your cursor. Nothing leaves the Mac.">
 </p>
 
-While you talk, Reed splits the recording at pauses and processes each piece on the Mac: noise reduction, speech recognition with NVIDIA's Parakeet v3 on the Neural Engine, a deterministic pass for numbers and vocabulary, then cleanup with Apple's on-device Foundation Models. Every model edit is checked word by word against what you said, and refused if it rewrites your words instead of tidying them. On release, the pieces are joined and typed at your cursor.
+While you talk, Reed splits the recording at pauses and processes each piece on the Mac: noise reduction, speech recognition with Parakeet Ultra on the Neural Engine, a deterministic pass for numbers and vocabulary, then cleanup with Qwen3.5-4B on the GPU or Apple's on-device Foundation Models, whichever you chose. Every model edit is checked word by word against what you said, and refused if it rewrites your words instead of tidying them. On release, the pieces are joined and typed at your cursor.
+
+## Models
+
+Every model runs on your Mac. None of them sends anything anywhere.
+
+| Step | Model | Runs on | Size | License |
+|---|---|---|---|---|
+| Speech recognition | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), a post-trained [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), in FluidInference's [Core ML conversion](https://huggingface.co/FluidInference/parakeet-ultra-coreml) | Neural Engine | 617 MB download | CC-BY-4.0 |
+| Cleanup (default with 16 GB of memory or more) | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), 4-bit [MLX conversion](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit) | GPU, through MLX | 3.1 GB download, about 3 GB of memory while loaded | Apache 2.0 |
+| Cleanup (default under 16 GB) | Apple Foundation Models, part of Apple Intelligence | Built into macOS 26 | None | Apple's terms |
+| Noise reduction | [FastEnhancer](https://github.com/aask1357/fastenhancer) Tiny, 16 kHz | CPU, through ONNX Runtime | Included in the app | MIT |
+
+Choose the cleanup model in Settings › Cleanup; Reed unloads the one you stop using. Whichever model cleans, its edits are checked word by word against what you said. Without macOS 26, a rules-based cleanup does the same kind of tidying with no model.
 
 ## FAQ
 

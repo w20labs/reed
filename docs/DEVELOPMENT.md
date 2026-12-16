@@ -31,9 +31,9 @@ accessibility permissions with the right binary identity.
 ## Pipeline
 
 Fully on-device: hotkey → AVAudioEngine capture → on-device denoise
-(FastEnhancer) → Parakeet v3 speech recognition (FluidAudio, Neural Engine) →
-deterministic vocabulary/spoken-forms pass → Apple Foundation Models cleanup
-(per sentence, alignment-gated) → text injection (Accessibility API with a
+(FastEnhancer) → Parakeet Ultra speech recognition (FluidAudio, Neural Engine) →
+deterministic vocabulary/spoken-forms pass → model cleanup, Qwen3.5-4B on MLX or
+Apple Foundation Models, as chosen (per sentence, alignment-gated) → text injection (Accessibility API with a
 clipboard+⌘V fallback).
 
 ## Project layout

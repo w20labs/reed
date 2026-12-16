@@ -159,13 +159,19 @@ final class CleanupGateCorrectionTests: XCTestCase {
     /// Review round 8: a real sentence end after an abbreviation, an initial
     /// or a digit still ends the sentence.
     func testASentenceEndAfterAnAbbreviationStillEndsIt() {
-        for end in ["at 5 p.m.", "in the U.S.", "at Acme Inc.", "at gate 5.", "and so do I."] {
+        for end in ["at 5 p.m.", "in the U.S.", "at Acme Inc.", "at gate 5.", "and so do I.", "on Oak St.", "with the Dr.", "at 6 ft."] {
             for repair in [false, true] {
                 XCTAssertNotNil(verdict("Call Bob, no, call Alice \(end) No, I don't have her number.",
                                         "Call Bob. I don't have her number.", repair: repair), end)
             }
         }
         XCTAssertNil(verdict("I live in the U.S. No, Canada.", "I live in Canada.", repair: false))
+        // Round 9: whatever quote or bracket opens the next sentence.
+        for quoted in ["“No, I don’t have her number.”", "[No, I don't have her number.]", "(No, I don't have her number.)"] {
+            XCTAssertNotNil(verdict("Call Bob, no, call Alice at 5 p.m. \(quoted)", "Call Bob. \(quoted.dropFirst(4))", repair: true), quoted)
+        }
+        XCTAssertNotNil(verdict("Send it to Pine Street, no, send it to Oak St. No, that office is closed.",
+                                "Send it to Pine Street. That office is closed.", repair: true))
     }
 
     /// Review round 8: "no" and "wait" pause before the new option whatever the mark.
@@ -181,7 +187,11 @@ final class CleanupGateCorrectionTests: XCTestCase {
     func testAbbreviationsEndNoSentence() {
         for (input, output) in [("Call Dr. Lee, no, Dr. Lee about the report.", "Call Dr. Lee about the report."),
                                 ("Ask Ms. Kim, no, Ms. Kim's team.", "Ask Ms. Kim's team."),
-                                ("Ship it in the U.S., no, in the U.S. and Canada.", "Ship it in the U.S. and Canada.")] {
+                                ("Ship it in the U.S., no, in the U.S. and Canada.", "Ship it in the U.S. and Canada."),
+                                // Round 9: an initial or abbreviation before a capitalised name.
+                                ("Call J. Smith, no, J. Jones.", "Call J. Jones."),
+                                ("Brief the U.S. House, no, the U.S. Senate.", "Brief the U.S. Senate."),
+                                ("Meet at St. Mary's, no, St. Paul's.", "Meet at St. Paul's.")] {
             XCTAssertNil(verdict(input, output, repair: false), input)
         }
     }

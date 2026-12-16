@@ -4,16 +4,13 @@ import Foundation
 /// marker ("no, one pill") and where a sentence ends. Split from
 /// CleanupGate.swift for the length cap.
 extension CleanupGate {
-    /// Titles: their period never ends a sentence, a name follows ("Dr. Lee",
-    /// #31 review round 7).
-    static let titles: Set<String> = [
-        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "ft", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs"
+    /// Abbreviations whose period may or may not end a sentence: "Dr. Lee"
+    /// and "Oak St. No, …", "J. Smith" and "…at 5 p.m. No, …". Single
+    /// letters and digits read the same way ("U.S.", "I.", "5.").
+    static let abbreviations: Set<String> = [
+        "mr", "mrs", "ms", "dr", "prof", "st", "mt", "ft", "gen", "gov", "lt", "col", "sgt", "capt", "rev", "hon", "vs",
+        "inc", "ltd", "co", "corp", "jr", "sr", "dept", "approx", "est", "fig", "etc", "ave", "rd", "blvd"
     ]
-    /// Abbreviations that may end a sentence ("…at 5 p.m. No, …", "…Acme
-    /// Inc. No, …"): their period ends one only before a capital letter
-    /// (round 8). Single letters and digits read the same way ("U.S.", "I.",
-    /// "5."). "U.S. and Canada" goes on; "U.S. No, Canada" ends.
-    static let abbreviations: Set<String> = ["inc", "ltd", "co", "corp", "jr", "sr", "dept", "approx", "est", "fig", "etc"]
 
     /// Token indices followed by a spoken pause in the transcript (a comma,
     /// semicolon or sentence end), by the mark: "no, one pill" is a marker,
@@ -44,12 +41,14 @@ extension CleanupGate {
             // round 7).
             if mark == ".", next.map({ $0.isLetter || $0.isNumber }) == true { continue }
             if ",:".contains(mark), next?.isNumber == true, word.last?.isNumber == true { continue }
-            // A title's period ends nothing; an abbreviation's, an initial's
-            // or a digit's ends a sentence only before a capital (rounds 7–8).
-            if mark == ".", titles.contains(tokens[i].text) { continue }
+            // An abbreviation's, an initial's or a digit's period can't say
+            // whether it ends a sentence; it matters only when the next
+            // sentence opens with a correction marker, which must not read as
+            // this one's ("Oak St. No, that office…"). So it ends one exactly
+            // then, read from the next word, never its case or the quotes and
+            // brackets before it ("J. Smith", "p.m. “No, …”"; rounds 7–9).
             if mark == ".", abbreviations.contains(tokens[i].text) || tokens[i].text.count == 1 {
-                let following = after.dropFirst(marks.count).drop(while: { $0.isWhitespace || "\"'”’)".contains($0) }).first
-                guard following?.isUppercase == true else { continue }
+                guard i + 1 < tokens.count, markers.contains(tokens[i + 1].text) else { continue }
             }
             result[i] = mark
         }

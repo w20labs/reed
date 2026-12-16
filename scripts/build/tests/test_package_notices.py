@@ -121,6 +121,7 @@ class NoticePackagerTests(unittest.TestCase):
             "components": [
                 {
                     "id": "libalpha",
+                    "identity": "libalpha",
                     "pin": PIN_A,
                     "selected": "product Alpha",
                     "notices": [
@@ -158,7 +159,9 @@ class NoticePackagerTests(unittest.TestCase):
 
     def write_resolved(self, revision: str):
         self.resolved.write_text(
-            json.dumps({"pins": [{"identity": "libalpha", "state": {"revision": revision}}], "version": 3})
+            json.dumps({"pins": [{"identity": "libalpha", "kind": "remoteSourceControl",
+                                  "location": "https://example.com/libalpha", "state": {"revision": revision}}],
+                        "version": 3})
         )
 
     def repoint(self):
@@ -202,6 +205,227 @@ class NoticePackagerTests(unittest.TestCase):
         self.assertEqual({p.name for p in self.out().iterdir()}, set(names))
 
     # AC-04 failure behaviour -------------------------------------------
+
+    # upstream notice lists and the lockfile (PR #32/#33 review) -------
+
+    def test_an_unmapped_upstream_licence_file_blocks_packaging(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/ported-g2p.md").write_text("MIT, ported code\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "ThirdPartyLicenses/ported-g2p.md"):
+            self.package()
+
+    def test_a_nested_upstream_licence_file_blocks_packaging(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/model").mkdir()
+        (self.checkouts / "libalpha/ThirdPartyLicenses/model/NOTICE").write_text("notice\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "ThirdPartyLicenses/model/NOTICE"):
+            self.package()
+
+    def test_an_unmapped_root_notice_blocks_packaging(self):
+        (self.checkouts / "libalpha/NOTICE.txt").write_text("Alpha NOTICE\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "libalpha/NOTICE.txt"):
+            self.package()
+
+    def test_an_upstream_file_excluded_with_a_reason_passes_and_without_one_fails(self):
+        (self.checkouts / "libalpha/ThirdPartyLicenses/tts-data.md").write_text("GPL data\n")
+        self.mapping["excluded_notices"] = [{"source": "checkout:libalpha/ThirdPartyLicenses/tts-data.md", "why": "data not shipped"}]
+        self.save_mapping()
+        self.package()
+        self.mapping["excluded_notices"][0]["why"] = ""
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+
+    def test_a_nested_acknowledgments_file_blocks_packaging(self):
+        # MLX keeps pocketfft's licence in mlx/ACKNOWLEDGMENTS.md (PR #33 review).
+        (self.checkouts / "libalpha/core").mkdir()
+        (self.checkouts / "libalpha/core/ACKNOWLEDGMENTS.md").write_text("## PocketFFT\nBSD\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "libalpha/core/ACKNOWLEDGMENTS.md"):
+            self.package()
+
+    def test_vendored_code_needs_the_notice_that_covers_it(self):
+        (self.checkouts / "libalpha/src/3rdparty").mkdir(parents=True)
+        (self.checkouts / "libalpha/src/3rdparty/fft.h").write_text("/* BSD, Someone */\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "vendored code checkout:libalpha/src/3rdparty"):
+            self.package()
+        self.mapping["vendored"] = [{"path": "checkout:libalpha/src/3rdparty", "notice": "checkout:libalpha/LICENSE"}]
+        self.save_mapping()
+        self.package()
+        self.mapping["vendored"] = [{"path": "checkout:libalpha/src/3rdparty", "notice": "checkout:libalpha/GONE"}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "names no packaged notice"):
+            self.package()
+
+    def test_a_licence_file_in_a_module_or_a_nested_licence_folder_blocks_packaging(self):
+        # PR #32/#33 review round 2: both passed while a NOTICE.md beside them failed.
+        (self.checkouts / "libalpha/Sources/NewModule").mkdir(parents=True)
+        (self.checkouts / "libalpha/Sources/NewModule/LICENSE.md").write_text("MIT, ported\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "Sources/NewModule/LICENSE.md"):
+            self.package()
+        (self.checkouts / "libalpha/Sources/NewModule/LICENSE.md").unlink()
+        (self.checkouts / "libalpha/Sources/NewModule/ThirdPartyLicenses").mkdir()
+        (self.checkouts / "libalpha/Sources/NewModule/ThirdPartyLicenses/g2p.md").write_text("MIT\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "NewModule/ThirdPartyLicenses/g2p.md"):
+            self.package()
+
+    def test_every_pinned_package_needs_a_component_or_a_reasoned_exclusion(self):
+        # PR #32/#33 review round 2: deleting a component deleted its package
+        # from the check. The package set comes from the lockfile.
+        data = json.loads(self.resolved.read_text())
+        data["pins"].append({"identity": "libbeta", "kind": "remoteSourceControl",
+                             "location": "https://example.com/libbeta.git", "state": {"revision": "b" * 40}})
+        self.resolved.write_text(json.dumps(data))
+        self.sync_digest()
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libbeta'.*no component"):
+            self.package()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": ""}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+        self.mapping["excluded_packages"][0]["why"] = "build tool, not linked"
+        self.save_mapping()
+        self.package()
+
+    def test_removing_a_component_does_not_remove_its_package_from_the_check(self):
+        self.mapping["components"] = []
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libalpha'.*no component"):
+            self.package()
+
+    # round 3: identity, real reasons, and what the linker was given ------
+
+    def add_beta(self, linked_modules=("Alpha",)):
+        (self.checkouts / "libbeta").mkdir()
+        (self.checkouts / "libbeta/LICENSE").write_text("Beta licence\n")
+        data = json.loads(self.resolved.read_text())
+        data["pins"].append({"identity": "libbeta", "kind": "remoteSourceControl",
+                             "location": "https://example.com/libbeta.git", "state": {"revision": "b" * 40}})
+        self.resolved.write_text(json.dumps(data))
+        self.mapping["components"].append({"id": "libbeta", "identity": "libbeta", "pin": "b" * 40, "notices": [
+            {"source": "checkout:libbeta/LICENSE", "dest": "Beta-LICENSE.txt", "kind": "elected"}]})
+        self.sync_digest()
+        self.sync_hashes()
+        self.link_list = self.dir / "Objects.LinkFileList"
+        self.link_list.write_text("".join(f"/x/release/{m}.build/a.o\n" for m in linked_modules))
+        self.write_link_command([])
+        targets = {self.dir: {"Reed"}, self.checkouts / "libalpha": {"Alpha"}, self.checkouts / "libbeta": {"Beta"}}
+        self.pn.package_targets = lambda root: targets[Path(root)]
+
+    def write_link_command(self, flags):
+        """SwiftPM's build manifest, holding the command that links the app."""
+        (self.dir / ".build").mkdir(exist_ok=True)
+        args = ["swiftc", *flags, "-framework", "Foundation", "-lc++", f"@{self.link_list.resolve()}", "-o", "Reed"]
+        (self.dir / ".build/release.yaml").write_text(
+            'commands:\n  "C.Reed-release.exe":\n    tool: shell\n    args: ' + json.dumps(args) + "\n")
+
+    def test_an_excluded_static_library_on_the_link_command_blocks_packaging(self):
+        # Round 5: a static-only XCFramework leaves no object in the link
+        # list and no load command; the link command names it.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        lib = self.dir / ".build/artifacts/libbeta/Fast/Fast.xcframework/macos-arm64"
+        lib.mkdir(parents=True)
+        (lib / "libfastbeta.a").write_bytes(b"!<arch>\n")
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.pn.package(self.resources, link_list=self.link_list)        # not on the link command: fine
+        self.write_link_command(["-lfastbeta"])
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' may be linked \\(library fastbeta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_a_library_name_two_packages_provide_cannot_excuse_either(self):
+        # Round 6: the first owner found used to win, so excluding the one
+        # actually linked passed when the other came first in the lockfile.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        for pkg in ("libalpha", "libbeta"):
+            lib = self.dir / f".build/artifacts/{pkg}/Shared/Shared.xcframework/macos-arm64"
+            lib.mkdir(parents=True)
+            (lib / "libshared.a").write_bytes(b"!<arch>\n")
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.write_link_command(["-lshared"])
+        with self.assertRaisesRegex(self.pn.NoticeError, "'libbeta' may be linked \\(library shared, also provided by libalpha\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_a_link_list_no_link_command_reads_is_an_error(self):
+        self.add_beta()
+        (self.dir / ".build/release.yaml").unlink()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no link command"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_swapped_revisions_between_components_block_packaging(self):
+        self.add_beta()
+        alpha, beta = self.mapping["components"]
+        alpha["pin"], beta["pin"] = beta["pin"], alpha["pin"]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "component 'libalpha' pins"):
+            self.package()
+
+    def test_a_component_shipping_another_packages_notices_blocks_packaging(self):
+        self.add_beta()
+        self.mapping["components"][1]["notices"][0]["source"] = "checkout:libalpha/LICENSE"
+        self.sync_hashes()
+        with self.assertRaisesRegex(self.pn.NoticeError, "must ship notices from checkout:libbeta/"):
+            self.package()
+
+    def test_a_blank_reason_is_no_reason(self):
+        self.add_beta()
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "   "}]
+        self.save_mapping()
+        with self.assertRaisesRegex(self.pn.NoticeError, "no reason"):
+            self.package()
+
+    def test_an_excluded_package_that_is_linked_blocks_packaging(self):
+        self.add_beta(linked_modules=("Alpha", "Beta", "Reed"))
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        self.pn.package(self.resources, link_list=None)          # the mapping alone cannot tell
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(module Beta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list)
+        self.link_list.write_text("/x/release/Alpha.build/a.o\n/x/release/Reed.build/b.o\n")
+        self.pn.package(self.resources, link_list=self.link_list)
+        self.link_list.write_text("/x/release/Mystery.build/a.o\n")
+        with self.assertRaisesRegex(self.pn.NoticeError, "Mystery belongs to no pinned package"):
+            self.pn.package(self.resources, link_list=self.link_list)
+
+    def test_an_excluded_binary_framework_the_executable_loads_blocks_packaging(self):
+        # Round 4: Sparkle is a binary target, so it has no objects in the
+        # link list; the executable's load commands name it.
+        self.add_beta(linked_modules=("Alpha", "Reed"))
+        self.mapping["components"].pop()
+        self.mapping["excluded_packages"] = [{"identity": "libbeta", "why": "said to be unused"}]
+        self.save_mapping()
+        exe = self.dir / "Reed"
+        exe.write_bytes(b"\0")
+        self.pn.linked_frameworks = lambda path: {"Beta"}
+        self.pn.package(self.resources, link_list=self.link_list)   # the link list alone cannot tell
+        with self.assertRaisesRegex(self.pn.NoticeError, "excluded package 'libbeta' is linked \\(module Beta\\)"):
+            self.pn.package(self.resources, link_list=self.link_list, executable=exe)
+        self.pn.linked_frameworks = lambda path: {"Unknown"}
+        with self.assertRaisesRegex(self.pn.NoticeError, "Unknown belongs to no pinned package"):
+            self.pn.package(self.resources, link_list=self.link_list, executable=exe)
+
+    def test_load_commands_name_bundled_frameworks_and_dylibs_not_the_swift_runtime(self):
+        out = ("/x/Reed:\n"
+               "\t@rpath/Sparkle.framework/Versions/B/Sparkle (compatibility version 1.6.0)\n"
+               "\t@rpath/libswiftCompatibilitySpan.dylib (compatibility version 1.0.0)\n"
+               "\t@rpath/libonnx.1.dylib (compatibility version 1.0.0)\n"
+               "\t/System/Library/Frameworks/AppKit.framework/Versions/C/AppKit (compatibility version 45.0.0)\n")
+        self.assertEqual(self.pn.bundled_libraries(out), {"Sparkle", "onnx"})
+
+    def test_tests_folders_are_not_shipped_so_not_checked(self):
+        (self.checkouts / "libalpha/Tests/vendor").mkdir(parents=True)
+        (self.checkouts / "libalpha/Tests/vendor/NOTICE").write_text("x\n")
+        self.package()
+
+    def test_a_mirror_rewritten_pin_blocks_packaging(self):
+        data = json.loads(self.resolved.read_text())
+        data["pins"][0]["kind"] = "localSourceControl"
+        self.resolved.write_text(json.dumps(data))
+        self.sync_digest()
+        with self.assertRaisesRegex(self.pn.NoticeError, "localSourceControl"):
+            self.package()
 
     def test_missing_source_fails_with_component_and_path(self):
         (self.checkouts / "libalpha/LICENSE").unlink()

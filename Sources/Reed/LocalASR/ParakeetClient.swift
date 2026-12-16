@@ -1,48 +1,6 @@
 import FluidAudio
 import Foundation
 
-/// The speech recognizer: NVIDIA Parakeet via FluidAudio on the Neural
-/// Engine (lever 3 spike 2026-08-13, the one model since P15). The variant
-/// is a debug-flag string so the bench can compare more than one without a
-/// rebuild:
-///
-///   defaults write com.local.reed reed.debugParakeet -string v3   # v2 | v3 | ctc110m
-///   defaults delete com.local.reed reed.debugParakeet             # back to the default (v3)
-enum ParakeetFlag {
-    static let key = "reed.debugParakeet"
-
-    /// Trial notes (2026-08-13/14): `ctc110m` won the benchmark round — best
-    /// stress-set WER of all six engines (3.6% against large-v3's 9.5%),
-    /// lowest RTF, smallest download. Switched to `v3` on 2026-08-14 for a
-    /// week of real-world use: not the leader on read prose (3.56% against
-    /// v2's 2.12%) but far better where dictation actually fails — names,
-    /// jargon, technical terms (4.5% against v2's 10.4% and large-v3's 9.5%)
-    /// — and the variant whose remaining errors custom vocabulary can
-    /// address, which large-v3 has no mechanism for.
-    ///
-    /// Lever 3 (2026-08-29, docs/bench/asr_engines.txt, p1_run4_*): on the
-    /// corpus v3 recognizes in 116 ms at 2.8% WER against large-v3's 986 ms
-    /// at 5.8%; end to end p50 1.81 → 0.91 s. **v3 is the default from
-    /// 2026-08-29.** P15 (DECIDED 2026-09-02): it is the ONE model — onboarding
-    /// downloads it. WhisperKit left the dictation path then and the
-    /// repository on 2026-09-06; there is no engine to pin "off" to.
-    ///
-    ///   defaults write com.local.reed reed.debugParakeet -string v2   # v2 | ctc110m
-    static let defaultVariant = "v3"
-    /// Every variant the client can load. The one list the benches validate
-    /// against too (review 2026-09-01): an unknown name used to load v3 and
-    /// report its numbers under the made-up label, ungated.
-    static let supportedVariants: Set<String> = ["v3", "v2", "ctc110m"]
-
-    /// The variant to run. An unknown persisted value (the retired "off"
-    /// pin included) is the default variant — the model that would load
-    /// anyway — so the label the app reports is the model that actually ran.
-    static var variant: String {
-        guard let raw = UserDefaults.standard.string(forKey: key), !raw.isEmpty else { return defaultVariant }
-        return supportedVariants.contains(raw) ? raw : defaultVariant
-    }
-}
-
 /// The speech recognizer. Downloads once (onboarding's Download button, or
 /// the launch-time repair when the files went missing), loads on demand,
 /// and reports progress across BOTH the bytes and the first CoreML compile
@@ -84,6 +42,7 @@ actor ParakeetClient {
 
     static func version(for variant: String) -> AsrModelVersion {
         switch variant {
+        case "ultra": return .ultra
         case "v2": return .v2
         case "ctc110m": return .tdtCtc110m
         default: return .v3
@@ -176,6 +135,54 @@ actor ParakeetClient {
         plog.info("parakeet \(variant) ready")
     }
 
+    /// The upgrade's hot swap (`SpeechModelUpgrade`): load `variant` from
+    /// disk beside the model that is serving, record it as proven, and put
+    /// it in place with no suspension between the record and the swap.
+    /// Dictations that arrive while it loads run on the old model: `prepare()`
+    /// still resolves to it, because the new one is not proven yet. Never
+    /// downloads — the caller fetched the files.
+    func swapIn(variant: String) async throws {
+        if let inFlight = prepareTask { _ = try? await inFlight.value }
+        guard loadedVariant != variant else { return }
+        let generation = loadGeneration
+        let wasResident = manager != nil
+        plog.info("loading parakeet \(variant) beside \(loadedVariant ?? "nothing")")
+        let asr = try await Self.loadForSwap(variant)
+        if let hook = Self.afterLoadForTests { await hook() }
+        // Proven either way: the next prepare loads it.
+        ModelStore.markSpeechModelLoaded(variant: variant)
+        // An unload while this loaded means nobody wants a model resident,
+        // and a model that was cold stays cold (it loads on next use).
+        guard generation == loadGeneration, wasResident, manager != nil else {
+            plog.info("parakeet \(variant) proven, not made resident")
+            return
+        }
+        manager = asr
+        loadedVariant = variant
+        plog.info("parakeet \(variant) ready (swapped in)")
+    }
+
+    /// Test seam: replaces the CoreML load in `swapIn`, so the swap's
+    /// interleavings are testable without models.
+    nonisolated(unsafe) static var swapLoaderOverride: ((String) async throws -> AsrManager)?
+
+    private static func loadForSwap(_ variant: String) async throws -> AsrManager {
+        if let override = swapLoaderOverride { return try await override(variant) }
+        let models = try await AsrModels.load(from: modelDirectory(for: variant), version: version(for: variant))
+        let asr = AsrManager(config: .default)
+        try await asr.loadModels(models)
+        return asr
+    }
+
+    /// The variant resident now, if any (the upgrade and its tests read it).
+    var residentVariant: String? { manager == nil ? nil : loadedVariant }
+
+    /// Test seam: makes `variant` look resident without CoreML.
+    func installForTests(_ asr: AsrManager?, variant: String?) {
+        manager = asr
+        loadedVariant = variant
+    }
+
     /// Transcribe a finished 16 kHz mono int16 recording. Audio beyond
     /// ~20 s is cut at quiet points and transcribed piece by piece
     /// (LongAudioChunker) — the engine is unreliable on longer inputs.
@@ -244,9 +251,9 @@ actor ParakeetClient {
         // (1 x 1 x 640)". Ask the manager what the loaded model actually
         // wants rather than assuming.
         var state = TdtDecoderState.make(decoderLayers: await manager.decoderLayerCount)
-        // Pin the decode to English (v3 only; ignored by v2/110M). v3 is
-        // multilingual and, unconstrained, occasionally emits whole
-        // utterances in Cyrillic — "make an X dot com post" came out
+        // Pin the decode to English (the v3 family, Ultra included; ignored
+        // by v2/110M). The family is multilingual and, unconstrained,
+        // occasionally emits whole utterances in Cyrillic — "make an X dot com post" came out
         // "Мейка экс дотком пост" (field, 2026-08-16/19). The hint makes the
         // decoder skip top-K tokens whose script doesn't match. Revisit when
         // Reed ships beyond en-US.

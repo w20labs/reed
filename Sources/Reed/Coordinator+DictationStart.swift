@@ -59,7 +59,9 @@ extension Coordinator {
         // Warm the on-device cleanup model while the user is still speaking —
         // kills the random 1.4 s first-AI-call penalty after idle — and keep
         // it hot for the whole hold (lever 6: it cools again within ~5 s).
-        if #available(macOS 26.0, *) {
+        // Not while Qwen cleans (P19): Apple's model would sit in memory
+        // beside it, unused.
+        if #available(macOS 26.0, *), !LocalCleanup.qwenServes {
             AICleanup.prewarm()
         }
         startKeepWarm()

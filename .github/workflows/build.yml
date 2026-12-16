@@ -31,13 +31,18 @@ concurrency:
 jobs:
   build:
     name: swift build
-    runs-on: macos-15
+    # Xcode 26 / Swift 6.2, the toolchain releases are built with. On macos-15
+    # (Swift 6.1) packages with a Package@swift-6.0.swift manifest resolve a
+    # different dependency graph (swift-huggingface links Xet, which pulls in
+    # swift-nio and ~20 more), so CI checked a graph Reed never ships.
+    runs-on: macos-26
     # A hung `swift test` otherwise runs to GitHub's 6-hour default at macOS
     # rates (10x Linux). One already burned 134 minutes. This also makes the
     # next hang DIAGNOSABLE: a cancelled job discards its logs, so we never
     # learned which test wedged — a timed-out job fails and keeps them.
-    # Successful runs take ~2 minutes.
-    timeout-minutes: 20
+    # Successful runs take ~2 minutes cached; a cold cache compiles MLX's C++
+    # twice (release build, then debug tests), ~30 minutes.
+    timeout-minutes: 45
     steps:
       - uses: actions/checkout@v4
 
@@ -64,9 +69,9 @@ jobs:
           path: |
             .build
             ~/Library/Caches/org.swift.swiftpm
-          key: ${{ runner.os }}-spm-${{ hashFiles('Package.swift') }}
+          key: ${{ runner.os }}-xcode26-spm-${{ hashFiles('Package.swift') }}
           restore-keys: |
-            ${{ runner.os }}-spm-
+            ${{ runner.os }}-xcode26-spm-
 
       - name: swift build
         run: swift build -c release
@@ -85,9 +90,14 @@ jobs:
       # what found it -- two stack samples, same Sparkle frame both times --
       # and stays as a canary: if `swift test` ever wedges again, the sample
       # names the culprit instead of the job dying silently.
+      - name: build tests
+        # Compiled in its own step so the 7-minute watchdog below times only
+        # the test run, not a cold debug compile of MLX.
+        run: swift build --build-tests
+
       - name: swift test
         run: |
-          swift test &
+          swift test --skip-build &
           TEST_PID=$!
           (
             sleep 420

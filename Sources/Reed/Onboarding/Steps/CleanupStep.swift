@@ -38,8 +38,11 @@ struct CleanupStep: View {
     /// rather than read inline: nothing tells SwiftUI to re-evaluate when
     /// Apple Intelligence changes in a different app.
     @State private var availability: CleanupNudge
+    /// The model choice (P19): Qwen chosen means no Apple Intelligence nudge.
+    @ObservedObject private var model: CleanupModelStatus
 
-    init() {
+    init(model: CleanupModelStatus? = nil) {
+        self.model = model ?? .shared
         if #available(macOS 26.0, *) {
             _availability = State(initialValue: .from(AICleanup.cleanupAvailability))
         } else {
@@ -63,6 +66,12 @@ struct CleanupStep: View {
             switchCard
                 .frame(maxWidth: 520, alignment: .leading)
                 .padding(.top, 26)
+
+            if #available(macOS 26.0, *) {
+                CleanupModelCard(status: model)
+                    .frame(maxWidth: 520, alignment: .leading)
+                    .padding(.top, 12)
+            }
 
             beforeAfter
                 .frame(maxWidth: 520, alignment: .leading)
@@ -99,6 +108,9 @@ struct CleanupStep: View {
             LocalCleanup.setTier(.ai)   // on by default; degrades to basic on its own
             enabled = true
         }
+        // Qwen's download starts here, where the user can see it and change
+        // the model, never silently at first launch (P19).
+        model.sync()
     }
 
     // MARK: - The switch (the same control as Settings → Cleanup)
@@ -170,7 +182,12 @@ struct CleanupStep: View {
 
     @ViewBuilder
     private var footnote: some View {
-        if #available(macOS 26.0, *) {
+        if #available(macOS 26.0, *), model.choice == .qwen {
+            Text("Qwen runs on this Mac, so Apple Intelligence isn't needed. You can switch models any time in Settings \u{203A} Cleanup.")
+                .font(ReedFont.ui(12.5))
+                .foregroundStyle(Onb.slate)
+                .fixedSize(horizontal: false, vertical: true)
+        } else if #available(macOS 26.0, *) {
             switch availability {
             case .available, .preparing:
                 Text("Apple Intelligence is on, so cleanup runs on the on-device model.")

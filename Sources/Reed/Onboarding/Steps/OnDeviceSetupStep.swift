@@ -231,6 +231,9 @@ struct OnDeviceSetupStep: View {
             switch availability {
             case .available, .preparing:
                 EmptyView()
+            // Qwen will clean (P19): no trip to System Settings needed.
+            case .notEnabled where CleanupModelChoice.current == .qwen:
+                EmptyView()
             case .notEnabled:
                 HStack(spacing: 12) {
                     Image(systemName: "info.circle")

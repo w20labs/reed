@@ -38,6 +38,8 @@ import Foundation
 ///   is licensed on its own (up to three); a single unlicensed span still
 ///   rejects.
 ///
+/// Correction shape (model bench, 2026-12-15): deleting the new option
+/// after a marker, or the marker alone, keeps the wrong option.
 /// On rejection the caller falls back to the rules pass — same path as a
 /// model error, so a rejection is never worse than no model at all.
 enum CleanupGate {
@@ -52,6 +54,7 @@ enum CleanupGate {
         case newlineAdded = "newline"
         case emphasisRepeat = "emphasis-repeat"
         case truncation = "truncation"
+        case wrongOption = "wrong-option"
         case unlicensedDeletion = "unlicensed-deletion"
         case multipleDeletions = "multiple-deletions"
     }
@@ -71,11 +74,11 @@ enum CleanupGate {
         verdict(input: input, output: output, repairHint: repairHint).rejection
     }
 
-    private static let fillers: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "mm", "ah"]
+    static let fillers: Set<String> = ["um", "umm", "uh", "uhh", "uhm", "er", "erm", "mm", "ah"]
     /// Repeats of these collapse silently ("the the"); a repeat of anything
     /// else is emphasis and must survive. The one list, shared with the
     /// restart licence.
-    private static var functionWords: Set<String> { RestartLicence.functionWords }
+    static var functionWords: Set<String> { RestartLicence.functionWords }
     /// Repeated adjacent, these are stumbles, never emphasis.
     private static let auxiliaries: Set<String> = [
         "am", "are", "was", "were", "be", "been", "has", "have", "had", "do", "does", "did",
@@ -83,7 +86,7 @@ enum CleanupGate {
     ]
     /// Words that mark a spoken self-correction. Their presence licenses one
     /// structural deletion span even without the repair hint.
-    private static let markers: Set<String> = [
+    static let markers: Set<String> = [
         "sorry", "rather", "wait", "mean", "scratch", "actually", "no", "okay"
     ]
     /// Deleting one of these changes what the sentence obligates or denies.
@@ -95,7 +98,7 @@ enum CleanupGate {
     private static let modals: Set<String> = ["must", "should", "shall", "may"]
     /// Words a dictation may open with that carry no content ("so", "okay
     /// so", "but") — an article or pronoun at the start is content.
-    private static let openers: Set<String> = ["so", "but", "and", "okay", "well", "oh", "yeah", "right"]
+    static let openers: Set<String> = ["so", "but", "and", "okay", "well", "oh", "yeah", "right"]
     /// Discourse fillers that are fillers only when spoken as an aside —
     /// comma-delimited in the transcript ("thinking, you know, maybe").
     private static let parentheticals: [[String]] = [
@@ -127,7 +130,7 @@ enum CleanupGate {
             let additions = outTok.enumerated().map { GateVerdict.Addition(outputToken: $0.offset, word: $0.element) }
             return make(nil, deletions: [], additions: additions, protectedMissing: [])
         }
-        let asides = parentheticalIndices(input, tokenCount: inTok.count)
+        let asides = parentheticalIndices(input, tokenCount: inTok.count), pauses = pauseIndices(input, tokens: inputTokens)
 
         // 0. Protected tokens (spec §6, 2026-08-19): anything the vocabulary
         // formatter could have built — a token containing '.', '/', '@', ':',
@@ -147,7 +150,8 @@ enum CleanupGate {
             if let remaining = counts[token], remaining > 0 { counts[token] = remaining - 1 } else { wordAdded = true }
         }
         let aligned = alignment(input: inTok, output: outTok)
-        let additions = aligned.added.map { GateVerdict.Addition(outputToken: $0, word: outTok[$0]) }
+        let additions = aligned.added.map { GateVerdict.Addition(outputToken: $0, word: outTok[$0]) },
+            around = Surroundings(pauses: pauses, deleted: aligned.deleted, output: output, added: aligned.added)
 
         // 3. Every deleted span must be explainable — classified for every
         // span, whatever the earlier checks found.
@@ -167,18 +171,24 @@ enum CleanupGate {
             func record(licence: GateVerdict.Licence?, fault: GateVerdict.Fault?) {
                 deletions.append(.init(tokens: rawSpan, window: span, characters: characters, licence: licence, fault: fault))
             }
+            // A correction is resolved by deleting the ABANDONED option. A
+            // span taking the marker with the new option after it, or the
+            // marker alone, keeps the wrong one (model bench, 2026-12-15:
+            // "three, I mean four" → "three"; "Thursday, no wait, Friday" →
+            // "Thursday, Friday").
+            if keepsWrongOption(span, input: inTok, asides: asides, around: around) { record(licence: nil, fault: .wrongOption); spanRejection = spanRejection ?? .wrongOption; continue }
+            // A sentence-opening "no", or a marker word used literally ("Wait
+            // for me", "I mean it"), is content: no licence covers it (#31 review).
+            if leadsWithLiteral(span, inTok, pauses: pauses) { record(licence: nil, fault: .unlicensed); spanRejection = spanRejection ?? .unlicensedDeletion; continue }
             // A leading discourse opener ("so", "but", "okay so") may go.
-            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok) }) {
-                record(licence: .opener, fault: nil); continue
-            }
+            if span.lowerBound == 0, span.allSatisfy({ openers.contains(inTok[$0]) || isCue($0, inTok, pauses: pauses) }) { record(licence: .opener, fault: nil); continue }
             // The one restart rule (RestartLicence): shared with the rules
             // pass and seam assembly, so a restart the model deletes and a
             // restart the app collapses itself are the same thing.
             // ...unless, at the end, it loses the correction's new option.
-            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
+            if RestartLicence.isRestart(span, tokens: inTok), losesNewOptionAtEnd(rawSpan, input: inTok, output: outTok, around: around) { record(licence: nil, fault: .truncation); spanRejection = spanRejection ?? .truncation; continue }
             if RestartLicence.isRestart(span, tokens: inTok) { record(licence: .restart, fault: nil); continue }
-            var isStructural = false
-            var emphasis = false
+            var isStructural = false, emphasis = false
             for i in span {
                 let word = inTok[i]
                 if fillers.contains(word) || asides.contains(i) { continue }
@@ -196,7 +206,7 @@ enum CleanupGate {
                     // Auxiliaries and negations can't be emphasis either:
                     // "hasn't hasn't been", "is is" (round 2).
                     // Nor can a doubled marker: "no, no, actually" is one cue.
-                    if functionWords.contains(word) || auxiliaries.contains(word) || isCue(i, inTok)
+                    if functionWords.contains(word) || auxiliaries.contains(word) || isCue(i, inTok, pauses: pauses)
                         || inRaw[i].hasSuffix("n't") { continue }
                     emphasis = true; break
                 }
@@ -208,7 +218,7 @@ enum CleanupGate {
                     let lo = max(0, i - 4), hi = min(inTok.count - 1, i + 4)
                     if (lo...hi).contains(where: { $0 != i && inTok[$0] == word }) { continue }
                 }
-                if isCue(i, inTok) { continue }
+                if isCue(i, inTok, pauses: pauses) { continue }
                 isStructural = true
             }
             if emphasis { record(licence: nil, fault: .emphasisRepeat); spanRejection = spanRejection ?? .emphasisRepeat; continue }
@@ -220,7 +230,7 @@ enum CleanupGate {
             // Each span needs its own license: the repair hint or a marker
             // inside/adjacent to it. Up to `maxStructuralSpans` of them —
             // a chunk with four stumbles loses four spans (round 2).
-            let licensed = repairHint || spanNearMarker(span, tokens: inTok)
+            let licensed = repairHint || spanNearMarker(span, tokens: inTok, pauses: pauses)
             if !licensed { record(licence: nil, fault: .unlicensed); spanRejection = spanRejection ?? .unlicensedDeletion; continue }
             if structuralSpans > maxStructuralSpans { record(licence: nil, fault: .tooMany); spanRejection = spanRejection ?? .multipleDeletions; continue }
             record(licence: .structural, fault: nil)
@@ -238,34 +248,6 @@ enum CleanupGate {
     // swiftlint:enable cyclomatic_complexity
 
     // MARK: - Pieces
-
-    /// A marker is a correction cue only with something after it: a
-    /// trailing "No." is content ("Do it. No."). And "sorry" is a cue only
-    /// between two options: an apology is content ("I'm sorry, I can't make
-    /// it", "Sorry, I'm late", "really sorry about the delay" — field
-    /// 2026-10-07, the model deleted "I'm sorry" and the gate let it).
-    private static func isCue(_ i: Int, _ tokens: [String]) -> Bool {
-        guard markers.contains(tokens[i]), i < tokens.count - 1 else { return false }
-        guard tokens[i] == "sorry" else { return true }
-        return i > 0 && !apologyLeads.contains(tokens[i - 1]) && !apologyObjects.contains(tokens[i + 1])
-    }
-    /// Folded words that make the next "sorry" an apology ("I'm", "so", "we're").
-    private static let apologyLeads: Set<String> = [
-        "im", "am", "so", "very", "really", "truly", "terribly", "awfully", "were", "are", "is", "was",
-        "be", "been", "feel", "felt", "youre", "theyre", "hes", "shes", "its", "say"
-    ]
-    /// Words after "sorry" that make it an apology ("sorry for", "sorry about").
-    private static let apologyObjects: Set<String> = ["for", "about", "to", "that"]
-
-    /// A restart deletion reaching the end may only lose words kept
-    /// elsewhere: a window slid over an LCS tie always "re-speaks" its first
-    /// word, and "seven pm. Sorry, five pm." → "seven pm." lost the new
-    /// option (field 2026-10-06). Markers and fillers do not count.
-    private static func losesNewOptionAtEnd(_ raw: Range<Int>, input: [String], output: [String]) -> Bool {
-        guard raw.contains(input.count - 1) else { return false }
-        let kept = Set(output)
-        return raw.contains { !kept.contains(input[$0]) && !isCue($0, input) && !fillers.contains(input[$0]) }
-    }
 
     private static func rawTokens(_ text: String) -> [String] {
         text.lowercased().replacingOccurrences(of: "’", with: "'")
@@ -331,10 +313,10 @@ enum CleanupGate {
         return result.filter { $0 < tokenCount }
     }
 
-    private static func spanNearMarker(_ span: Range<Int>, tokens: [String]) -> Bool {
+    private static func spanNearMarker(_ span: Range<Int>, tokens: [String], pauses: [Int: Character]) -> Bool {
         let lo = max(0, span.lowerBound - 1)
         let hi = min(tokens.count - 1, span.upperBound)
-        return (lo...hi).contains { isCue($0, tokens) }
+        return (lo...hi).contains { isCue($0, tokens, pauses: pauses) }
     }
 
     /// The one alignment (LCS, the traceback the gate has always used):

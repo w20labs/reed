@@ -76,6 +76,7 @@ struct AcknowledgementsStore {
         "onnxruntime-swift-wrapper-LICENSE.txt": "ONNX Runtime · Swift wrapper",
         "onnxruntime-ThirdPartyNotices.txt": "ONNX Runtime · third-party notices",
         "Parakeet-speech-model-attribution.txt": "Speech model attribution",
+        "Qwen-cleanup-model-attribution.txt": "Qwen cleanup model attribution",
         "Sparkle-LICENSE.txt": "Sparkle",
     ]
 

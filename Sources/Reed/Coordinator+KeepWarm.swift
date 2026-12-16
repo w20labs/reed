@@ -25,7 +25,7 @@ extension Coordinator {
     func startKeepWarm() {
         stopKeepWarm()
         keepWarmTickles = 0
-        guard LocalCleanup.tier == .ai,
+        guard LocalCleanup.tier == .ai, !LocalCleanup.qwenServes,
               FeatureFlags.shared.isEnabled(Self.keepWarmFlag, default: true) else { return }
         keepWarmTask = Task { @MainActor in
             while !Task.isCancelled {

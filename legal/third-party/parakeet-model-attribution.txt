@@ -5,8 +5,34 @@ Reed downloads a speech-recognition model onto your Mac after installation.
 The model is not part of this application bundle and is not distributed with
 it; this notice records what the model is and the terms it carries.
 
-Model as downloaded
--------------------
+Model as downloaded: Parakeet Ultra (since 2026-12-14)
+------------------------------------------------------
+  FluidInference/parakeet-ultra-coreml
+  https://huggingface.co/FluidInference/parakeet-ultra-coreml
+
+  A Core ML conversion, by FluidInference, of moondream/parakeet-ultra. Its
+  model card declares "license: cc-by-4.0" and states "License CC-BY-4.0, as
+  the upstream checkpoint." The conversion recipe it points to is
+  https://github.com/FluidInference/mobius (models/stt/parakeet-ultra/coreml).
+
+  moondream/parakeet-ultra
+  https://huggingface.co/moondream/parakeet-ultra
+
+  A post-training, by moondream, of nvidia/parakeet-tdt-0.6b-v3 (below). Its
+  model card declares "license: cc-by-4.0" and states "License is CC-BY-4.0,
+  same as the original."
+  https://creativecommons.org/licenses/by/4.0/legalcode.en
+
+  For reference only, the repositories were at revisions
+  95eaa59a39d4394f047a4dc5cce480388a60d1b6 (conversion) and
+  73175eb7aeb0d82f1e2a6b53b3aabc10a90bcd0b (post-training) when this section
+  was written.
+
+Previous model: Parakeet v3 (installs before 2026-12-14)
+--------------------------------------------------------
+Reed downloaded this model before Ultra, and an install that has it keeps
+using it until Ultra has been downloaded and loaded, then deletes it.
+
   FluidInference/parakeet-tdt-0.6b-v3-coreml
   https://huggingface.co/FluidInference/parakeet-tdt-0.6b-v3-coreml
 
@@ -42,17 +68,18 @@ downloads.
 
 Changes made by Reed
 --------------------
-None. Reed downloads the converted model as published and does not modify,
-retrain or redistribute it. The conversion from the NVIDIA base model to Core
-ML was performed upstream by FluidInference, not by Reed.
+None. Reed downloads the converted models as published and does not modify,
+retrain or redistribute them. The conversions to Core ML were performed
+upstream by FluidInference, and the Ultra post-training by moondream, not by
+Reed.
 
 Which bytes you receive
 -----------------------
-Reed's model downloader requests the repository's `main` branch and does not
+Reed's model downloader requests each repository's `main` branch and does not
 pin a revision, so the exact files a given install receives are whatever that
-repository serves at download time. For reference only, the repository was at
-revision 7dd20fe6b1797d35f5e3307e8b1732d9a178edfe when this notice was
-written. That is a record of what was observed, not a pin, and it does not
+repository serves at download time. For reference only, the v3 conversion
+repository was at revision 7dd20fe6b1797d35f5e3307e8b1732d9a178edfe when its
+section was written. That is a record of what was observed, not a pin, and it does not
 constrain what a later download returns.
 
 Sources recorded: docs/steps/oss-05-verification.md and

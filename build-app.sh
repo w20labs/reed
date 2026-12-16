@@ -107,7 +107,11 @@ mkdir -p "$BUNDLE/Contents/Resources"
 # find: it missed the ONNX Runtime binary's notices and FluidAudio's nested
 # texts entirely, and copied checkouts that were no longer in Package.resolved.
 # A missing, corrupt or drifted input is a failed build, not a quiet omission.
-python3 scripts/build/package-notices.py "$BUNDLE/Contents/Resources"
+# --linked / --executable: the linker's own input list and the frameworks the
+# executable loads decide which packages ship, so an excluded package that is
+# in fact linked fails the build (#32 review rounds 3 and 4).
+SWIFT="$SWIFT" python3 scripts/build/package-notices.py "$BUNDLE/Contents/Resources" \
+    --linked "$BIN_PATH/$APP_NAME.product/Objects.LinkFileList" --executable "$EXEC_PATH"
 
 cp "$EXEC_PATH" "$BUNDLE/Contents/MacOS/$APP_NAME"
 # Every packaged executable, ARCH=native included: a Rosetta host's native
@@ -144,9 +148,35 @@ fi
 # CFBundleDevelopmentRegion by default), which macOS 26+ otherwise refuses
 # to load via Bundle.init(url:).
 shopt -s nullglob
-for bundle in "$BIN_PATH"/*.bundle; do
-    cp -R "$bundle" "$BUNDLE/Contents/Resources/"
-done
+scripts/build/copy-resource-bundles.sh "$BIN_PATH" "$BUNDLE/Contents/Resources"
+# MLX's Metal kernels (the Qwen cleanup model, MLXCleanup.swift). SwiftPM
+# cannot compile .metal sources, so the metallib comes from the SAME
+# mlx-swift release's prebuilt Cmlx.xcframework, pinned by hash. Kernels and
+# the compiled C++ must match: a Package.resolved on another mlx-swift
+# version fails the build instead of shipping a mismatched pair.
+MLX_VERSION="0.31.4"
+MLX_ZIP_SHA="1375538d225b036830ab838dde45dc32f20709bc2fffa6dc54f6cca57a966398"
+MLX_METALLIB_SHA="4306c203e313df5cf796680ee800984172028634922be436802b33d93bf3af1b"
+RESOLVED_MLX="$(python3 -c "import json;print(next(p['state'].get('version') for p in json.load(open('Package.resolved'))['pins'] if p['identity']=='mlx-swift'))")"
+if [[ "$RESOLVED_MLX" != "$MLX_VERSION" ]]; then
+    echo "ERROR: Package.resolved pins mlx-swift $RESOLVED_MLX; the bundled metallib is $MLX_VERSION" >&2
+    exit 1
+fi
+MLX_CACHE=".build/mlx-metallib/$MLX_VERSION"
+if [[ ! -f "$MLX_CACHE/default.metallib" ]] || ! shasum -a 256 "$MLX_CACHE/default.metallib" | grep -q "^$MLX_METALLIB_SHA "; then
+    mkdir -p "$MLX_CACHE"
+    curl -sfL -o "$MLX_CACHE/Cmlx.xcframework.zip" \
+        "https://github.com/ml-explore/mlx-swift/releases/download/$MLX_VERSION/Cmlx.xcframework.zip"
+    shasum -a 256 "$MLX_CACHE/Cmlx.xcframework.zip" | grep -q "^$MLX_ZIP_SHA " \
+        || { echo "ERROR: Cmlx.xcframework.zip hash mismatch" >&2; exit 1; }
+    unzip -q -o -j "$MLX_CACHE/Cmlx.xcframework.zip" \
+        "Cmlx.xcframework/macos-arm64_x86_64/Cmlx.framework/Versions/A/Resources/default.metallib" -d "$MLX_CACHE"
+    rm -f "$MLX_CACHE/Cmlx.xcframework.zip"
+fi
+shasum -a 256 "$MLX_CACHE/default.metallib" | grep -q "^$MLX_METALLIB_SHA " \
+    || { echo "ERROR: MLX default.metallib hash mismatch" >&2; exit 1; }
+mkdir -p "$BUNDLE/Contents/Resources/mlx-swift_Cmlx.bundle"
+cp "$MLX_CACHE/default.metallib" "$BUNDLE/Contents/Resources/mlx-swift_Cmlx.bundle/default.metallib"
 for b in "$BUNDLE/Contents/Resources/"*.bundle; do
     [[ -d "$b" ]] || continue
     name="$(basename "$b" .bundle)"

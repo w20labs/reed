@@ -93,9 +93,13 @@ final class ClipboardRestorerFourthReviewTests: XCTestCase {
     func testExternalAndBOMUTF16AreReadInTheirOwnOrder() {
         let external = "dictation".data(using: .utf16BigEndian)!
         let withBOM = Data([0xFF, 0xFE]) + "dictation".data(using: .utf16LittleEndian)!
-        for (type, data) in [("public.utf16-external-plain-text", external), ("public.utf16-plain-text", withBOM)] {
+        // A BOM picks the order and stays in the text as U+FEFF, as in
+        // AppKit's own UTF-8 form of the item (fifth review).
+        let expected = [("public.utf16-external-plain-text", external, Array("dictation".utf8)),
+                        ("public.utf16-plain-text", withBOM, [0xEF, 0xBB, 0xBF] + Array("dictation".utf8))]
+        for (type, data, bytes) in expected {
             writeItem([(type, data)])
-            XCTAssertEqual(ClipboardRestorer.plainText(on: board), Array("dictation".utf8), type)
+            XCTAssertEqual(ClipboardRestorer.plainText(on: board), bytes, type)
         }
     }
 

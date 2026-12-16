@@ -65,8 +65,12 @@ final class ClipboardRestorerFifthReviewTests: XCTestCase {
     func testCleanupLetsGoOnlyOfClosedPastes() {
         paste("A", at: 0)
         paste("B", at: 0.9)
+        fire("A", 0, at: 0.2)
+        fire("A", 1, at: 1.0)
         fire("A", 2, at: ClipboardRestorer.cleanupDelay)
         XCTAssertEqual(restorer.heldPasteCount, 1, "B's window is still open")
+        fire("B", 0, at: 1.1)
+        fire("B", 1, at: 1.9)
         fire("B", 2, at: 0.9 + ClipboardRestorer.cleanupDelay)
         XCTAssertEqual(restorer.heldPasteCount, 0)
     }
@@ -105,6 +109,7 @@ final class ClipboardRestorerFifthReviewTests: XCTestCase {
         XCTAssertNil(ClipboardRestorer.decode(Data([0x41, 0x00, 0x20]), utf16Order: .utf16LittleEndian))
         XCTAssertNil(ClipboardRestorer.decode(Data([0x00, 0xD8]), utf16Order: .utf16LittleEndian), "a lone surrogate")
         XCTAssertNil(ClipboardRestorer.decode(Data([0xC3]), utf16Order: nil), "a cut UTF-8 sequence")
-        XCTAssertEqual(ClipboardRestorer.decode(Data([0xEF, 0xBB, 0xBF, 0x41]), utf16Order: nil), "A")
+        XCTAssertEqual(ClipboardRestorer.decode(Data([0xEF, 0xBB, 0xBF, 0x41]), utf16Order: nil), "\u{FEFF}A",
+                       "a UTF-8 BOM is text, never stripped")
     }
 }

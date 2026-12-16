@@ -35,21 +35,31 @@ final class ClipboardRestorer {
         "public.utf16-plain-text": .utf16LittleEndian, "public.utf16-external-plain-text": .utf16BigEndian,
     ]
 
-    /// Decodes one plain-text representation; a BOM decides UTF-16 order
-    /// when present.
-    /// Exact decodes only: the text must encode back to the very bytes, so
-    /// a malformed or truncated representation (an odd UTF-16 tail the
-    /// decoder would drop) never passes for the dictation (review of PR #30).
-    static func decode(_ data: Data, utf16Order: String.Encoding?) -> String? {
-        var body = Data(data), encoding = utf16Order ?? .utf8
-        if utf16Order != nil {
-            if body.starts(with: [0xFF, 0xFE]) { body = Data(body.dropFirst(2)); encoding = .utf16LittleEndian }
-            else if body.starts(with: [0xFE, 0xFF]) { body = Data(body.dropFirst(2)); encoding = .utf16BigEndian }
-        } else if body.starts(with: [0xEF, 0xBB, 0xBF]) {
-            // AppKit's UTF-8 form of a BOM-led UTF-16 item keeps the BOM.
-            body = Data(body.dropFirst(3))
+    /// Decodes one plain-text representation, exactly: the text must encode
+    /// back to the very bytes, so malformed or truncated input never passes
+    /// for the dictation. Nothing is stripped: a UTF-16 BOM picks the byte
+    /// order and stays in the text as U+FEFF, as it does in AppKit's own
+    /// UTF-8 form of that item (review of PR #30).
+    /// UTF-8, scalar by scalar: a BOM stays text (Foundation's decoder
+    /// drops it), and any invalid byte is nil.
+    static func exactUTF8(_ data: Data) -> String? {
+        var decoder = UTF8(), bytes = data.makeIterator(), text = String.UnicodeScalarView()
+        while true {
+            switch decoder.decode(&bytes) {
+            case .scalarValue(let scalar): text.append(scalar)
+            case .emptyInput: return String(text)
+            case .error: return nil
+            }
         }
-        guard let text = String(data: body, encoding: encoding), text.data(using: encoding) == body else { return nil }
+    }
+
+    static func decode(_ data: Data, utf16Order: String.Encoding?) -> String? {
+        guard var encoding = utf16Order else {
+            return exactUTF8(data)
+        }
+        if data.starts(with: [0xFF, 0xFE]) { encoding = .utf16LittleEndian }
+        if data.starts(with: [0xFE, 0xFF]) { encoding = .utf16BigEndian }
+        guard let text = String(data: data, encoding: encoding), text.data(using: encoding) == data else { return nil }
         return text
     }
 
@@ -82,9 +92,12 @@ final class ClipboardRestorer {
         let generation: Int
         /// When the dictation went onto the clipboard, on the restorer's clock.
         let started: TimeInterval
-        /// The pasteboard's change count right after Reed wrote the
-        /// dictation: unchanged since, the clipboard is still that write.
-        var written = 0
+        /// The change count Reed's own clear returned, when Reed's write then
+        /// held (nil: another app wrote in between). Unchanged since, the
+        /// clipboard is still Reed's dictation.
+        var written: Int?
+        /// Checks still to run: the paste is kept until they have.
+        var pendingChecks = ClipboardRestorer.checkDelays.count
 
         init(pasteboard: NSPasteboard, saved: [[(NSPasteboard.PasteboardType, Data)]], text: String,
              id: Int, generation: Int, started: TimeInterval) {
@@ -141,21 +154,23 @@ final class ClipboardRestorer {
     /// or echoed back), the user's clipboard is the latest paste's snapshot.
     func begin(_ text: String, on pasteboard: NSPasteboard) -> Paste {
         let now = clock()
-        recent.removeAll { $0.pasteboard != pasteboard || !$0.isOpen(at: now) }
+        recent.removeAll { $0.pasteboard != pasteboard }
+        retireFinished(at: now)
         let saved: [[(NSPasteboard.PasteboardType, Data)]]
-        if let latest = recent.last, Self.holdsOnly(recent.map(\.text), on: pasteboard) {
+        if let latest = recent.last, isReeds(pasteboard, at: now) {
             saved = latest.saved
         } else {
             saved = (pasteboard.pasteboardItems ?? []).map { item in
                 item.types.compactMap { type in item.data(forType: type).map { (type, $0) } }
             }
         }
-        pasteboard.clearContents()
-        pasteboard.setString(text, forType: .string)
+        let cleared = pasteboard.clearContents()
+        let wrote = pasteboard.setString(text, forType: .string)
+        afterWrite?(pasteboard)
         pasteCount += 1
         let paste = Paste(pasteboard: pasteboard, saved: saved, text: text, id: pasteCount,
                           generation: generation, started: now)
-        paste.written = pasteboard.changeCount
+        paste.written = wrote && pasteboard.changeCount == cleared ? cleared : nil
         recent.append(paste)
         return paste
     }
@@ -204,7 +219,10 @@ final class ClipboardRestorer {
         for delay in Self.checkDelays {
             after(delay) { [weak self] in self?.restoreIfStillOurs(paste, scheduled: delay) }
         }
-        after(Self.cleanupDelay) { [weak self] in self?.dropClosedPastes() }
+        after(Self.cleanupDelay) { [weak self] in
+            guard let self else { return }
+            retireFinished(at: clock())
+        }
     }
 
     /// After a paste's window has closed, its snapshot is let go: by time,
@@ -212,9 +230,18 @@ final class ClipboardRestorer {
     /// still open (review of PR #30).
     static let cleanupDelay: TimeInterval = window + 0.05
 
-    func dropClosedPastes() {
-        let now = clock()
-        recent.removeAll { !$0.isOpen(at: now) }
+    /// Drops pastes whose window has closed and whose own checks have all
+    /// run: a stalled check still finds its paste (review of PR #30).
+    func retireFinished(at time: TimeInterval) {
+        recent.removeAll { !$0.isOpen(at: time) && $0.pendingChecks <= 0 }
+    }
+
+    /// The board is Reed's: untouched since the latest paste's own write
+    /// (however late), or holding exactly a dictation still in its window.
+    private func isReeds(_ board: NSPasteboard, at time: TimeInterval) -> Bool {
+        let live = recent.filter { $0.pasteboard == board && $0.started <= time }
+        if let latest = live.last, let written = latest.written, board.changeCount == written { return true }
+        return Self.holdsOnly(live.filter { $0.isOpen(at: time) }.map(\.text), on: board)
     }
 
     /// One restore check, as logged: counts, change counts and booleans,
@@ -242,6 +269,10 @@ final class ClipboardRestorer {
         }
     }
 
+    /// Runs between Reed's write and its ownership check (tests: another
+    /// app's write landing in that gap).
+    var afterWrite: ((NSPasteboard) -> Void)?
+
     /// Sees every check after it is logged (tests).
     var onCheck: ((Check) -> Void)?
 
@@ -255,10 +286,7 @@ final class ClipboardRestorer {
         let itemsBefore = board.pasteboardItems?.count ?? 0, changeBefore = board.changeCount
         let current = board.string(forType: .string)
         let live = recent.filter { $0.pasteboard == board && $0.started <= time }
-        // Untouched since the latest write, the clipboard is that dictation
-        // however late this check runs (a stalled main queue, review of PR #30).
-        let untouched = live.last.map { board.changeCount == $0.written } ?? false
-        let ours = untouched || Self.holdsOnly(live.filter { $0.isOpen(at: time) }.map(\.text), on: board)
+        let ours = isReeds(board, at: time)
         let action: CheckAction
         var restoredItems = paste.saved.count
         if paste.generation != generation || !recent.contains(where: { $0 === paste }) {
@@ -284,6 +312,8 @@ final class ClipboardRestorer {
             savedItems: restoredItems, itemsBefore: itemsBefore, changeBefore: changeBefore,
             hasText: current != nil, textMatches: ours,
             itemsAfter: board.pasteboardItems?.count ?? 0, changeAfter: board.changeCount, action: action)
+        paste.pendingChecks -= 1
+        retireFinished(at: time)
         clog.info(check.line)
         onCheck?(check)
         return check

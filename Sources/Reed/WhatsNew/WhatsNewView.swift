@@ -14,6 +14,12 @@ struct WhatsNewView: View {
     var onOpenSettings: () -> Void
     var onDismiss: () -> Void
     var onDownloadQwen: () -> Void = {}
+    @ObservedObject var status = CleanupModelStatus.shared
+
+    /// Download is a promise to fetch Qwen: with cleanup off nothing would
+    /// load, so the button waits (PR #36 review). `.basic` is fine:
+    /// choosing Qwen raises it to model cleanup.
+    static func canDownloadQwen(tier: LocalCleanupTier) -> Bool { tier != .off }
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -82,9 +88,15 @@ struct WhatsNewView: View {
         }
     }
 
+    /// With cleanup off, the footnote says why Download waits.
+    private var footnote: String? {
+        guard entry.action == .downloadQwen, !Self.canDownloadQwen(tier: status.tier) else { return entry.footnote }
+        return "Cleanup is off. Turn it on in Settings › Cleanup to use Qwen."
+    }
+
     private var footer: some View {
         HStack(spacing: 0) {
-            if let note = entry.footnote {
+            if let note = footnote {
                 Text(note)
                     .font(ReedFont.ui(11))
                     .foregroundStyle(Onb.slate)
@@ -105,6 +117,7 @@ struct WhatsNewView: View {
                     Button("Download Qwen (\(CleanupModelRow.gigabytes(MLXCleanup.totalBytes)))", action: onDownloadQwen)
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
+                        .disabled(!Self.canDownloadQwen(tier: status.tier))
                 } else {
                     Button("Open Settings", action: onOpenSettings)
                         .buttonStyle(.bordered)

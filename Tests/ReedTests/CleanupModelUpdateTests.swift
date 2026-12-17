@@ -171,3 +171,35 @@ final class CleanupModelChooseTests: XCTestCase {
         }
     }
 }
+
+/// Round 2 of the PR #36 review: the UI never promises a download or a load
+/// the cleanup setting prevents.
+@MainActor
+final class CleanupModelTierPromiseTests: XCTestCase {
+    private var savedTier: Any?
+
+    override func setUp() async throws { savedTier = UserDefaults.standard.object(forKey: LocalCleanup.tierKey) }
+
+    override func tearDown() async throws {
+        if let savedTier { UserDefaults.standard.set(savedTier, forKey: LocalCleanup.tierKey) }
+        else { UserDefaults.standard.removeObject(forKey: LocalCleanup.tierKey) }
+        CleanupModelStatus.shared.sync()
+    }
+
+    func testWhatsNewDownloadWaitsWhileCleanupIsOff() {
+        XCTAssertFalse(WhatsNewView.canDownloadQwen(tier: .off))
+        XCTAssertTrue(WhatsNewView.canDownloadQwen(tier: .basic), "choosing Qwen raises .basic")
+        XCTAssertTrue(WhatsNewView.canDownloadQwen(tier: .ai))
+    }
+
+    func testABasicTierReportsNoQwenProgress() {
+        UserDefaults.standard.set(LocalCleanupTier.basic.rawValue, forKey: LocalCleanup.tierKey)
+        CleanupModelStatus.shared.sync()
+        XCTAssertFalse(CleanupModelStatus.shared.cleanupOn, "no model loads under .basic")
+        XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .downloaded, cleanupOn: CleanupModelStatus.shared.cleanupOn,
+                                             physicalMemory: 32 << 30), [], "no endless Getting ready")
+        UserDefaults.standard.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
+        CleanupModelStatus.shared.sync()
+        XCTAssertTrue(CleanupModelStatus.shared.cleanupOn)
+    }
+}

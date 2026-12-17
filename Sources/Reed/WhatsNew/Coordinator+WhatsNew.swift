@@ -38,6 +38,11 @@ extension Coordinator {
                     },
                     onDismiss: { [weak self] in
                         self?.whatsNewWindow?.close()
+                    },
+                    onDownloadQwen: { [weak self] in
+                        // Current cleanup keeps serving until Qwen is ready.
+                        CleanupModelStatus.shared.choose(.qwen)
+                        self?.whatsNewWindow?.close()
                     }
                 )
             )
@@ -45,7 +50,7 @@ extension Coordinator {
             // seen. We also revert to .accessory so Reed disappears from the
             // Dock again — same dance onboarding does on close.
             releaseOnClose(window, from: \.whatsNewWindow) {
-                WhatsNew.markSeen()
+                WhatsNew.closed(entry)
                 NSApp.setActivationPolicy(.accessory)
             }
             whatsNewWindow = window

@@ -13,6 +13,7 @@ struct WhatsNewView: View {
     let entry: WhatsNewEntry
     var onOpenSettings: () -> Void
     var onDismiss: () -> Void
+    var onDownloadQwen: () -> Void = {}
 
     var body: some View {
         VStack(alignment: .leading, spacing: 0) {
@@ -94,14 +95,26 @@ struct WhatsNewView: View {
             }
 
             HStack(spacing: 8) {
-                Button("Open Settings", action: onOpenSettings)
-                    .buttonStyle(.bordered)
-                    .controlSize(.regular)
-                Button("Got it", action: onDismiss)
-                    .buttonStyle(.borderedProminent)
-                    .controlSize(.regular)
-                    .keyboardShortcut(.defaultAction)
+                if entry.action == .downloadQwen {
+                    Button("Not now", action: onDismiss)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                    Button("Download Qwen (\(CleanupModelRow.gigabytes(MLXCleanup.totalBytes)))", action: onDownloadQwen)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
+                        .keyboardShortcut(.defaultAction)
+                } else {
+                    Button("Open Settings", action: onOpenSettings)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
+                    Button("Got it", action: onDismiss)
+                        .buttonStyle(.borderedProminent)
+                        .controlSize(.regular)
+                        .keyboardShortcut(.defaultAction)
+                }
             }
+            // The buttons keep their labels whole; the footnote wraps.
+            .fixedSize()
         }
     }
 }

@@ -29,7 +29,9 @@ struct CleanupModelCard: View {
                 .fixedSize()
             }
             ForEach(CleanupModelRow.notes(choice: status.choice, phase: status.phase, cleanupOn: status.cleanupOn,
-                                          physicalMemory: ProcessInfo.processInfo.physicalMemory), id: \.text) { note in
+                                          physicalMemory: ProcessInfo.processInfo.physicalMemory)
+                        // The picker is right above: no download offer here (P20).
+                        .filter { $0.action != .download }, id: \.text) { note in
                 noteView(note)
             }
         }
@@ -59,7 +61,7 @@ struct CleanupModelCard: View {
                 switch note.action {
                 case .retry: Button("Try again") { status.choose(.qwen) }.buttonStyle(.bordered).controlSize(.small)
                 case .remove: Button("Remove") { status.removeDownload() }.buttonStyle(.bordered).controlSize(.small)
-                case nil: EmptyView()
+                case .download, nil: EmptyView()
                 }
             }
             if let progress = note.progress {

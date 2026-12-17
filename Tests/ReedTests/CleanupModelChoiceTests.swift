@@ -88,7 +88,9 @@ final class CleanupModelChoiceTests: XCTestCase {
     private let small: UInt64 = 8 << 30
 
     func testAppleChosenOffersToRemoveALeftoverDownloadOnly() {
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: big), [])
+        // P20: on a Mac where Qwen would be the default, Apple chosen and Qwen
+        // absent offers the download instead (CleanupModelUpdateTests).
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: small), [])
         let notes = CleanupModelRow.notes(choice: .apple, phase: .downloaded, physicalMemory: small)
         XCTAssertEqual(notes.map(\.action), [.remove])
         XCTAssertTrue(notes[0].text.contains("3.1\u{00A0}GB"), notes[0].text)

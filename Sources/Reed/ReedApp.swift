@@ -19,6 +19,9 @@ struct ReedApp: App {
         // Reed no longer has telemetry (2026-09-26): clear what the old
         // analytics and crash-report switches left behind, once.
         LegacyTelemetryPurge.runOnce()
+        // P20: an update keeps the cleanup the user already had (Qwen only
+        // by choice), decided before anything reads the model choice.
+        CleanupModelUpdate.runOnce()
     }
 
     var body: some Scene {

@@ -24,6 +24,13 @@ struct WhatsNewEntry {
     let intro: String        // one-paragraph framing
     let items: [WhatsNewItem]
     let footnote: String?    // optional small line beneath items
+    /// A primary action in place of "Open Settings" / "Got it".
+    var action: WhatsNewAction?
+}
+
+enum WhatsNewAction: Equatable {
+    /// P20: an updated install that kept Apple Intelligence is offered Qwen.
+    case downloadQwen
 }
 
 enum WhatsNew {
@@ -44,10 +51,47 @@ enum WhatsNew {
     /// - the running version has no registered entry (bugfix release), or
     /// - the user has already seen the entry for this version.
     static func pending() -> WhatsNewEntry? {
+        versionEntry() ?? qwenOffer(shows: CleanupModelUpdate.offerShows(
+            pending: CleanupModelUpdate.offerPending, choice: CleanupModelChoice.current,
+            qwenOnDisk: MLXCleanup.isDownloaded))
+    }
+
+    private static func versionEntry() -> WhatsNewEntry? {
         let version = currentVersion
         guard !version.isEmpty, let entry = entries[version] else { return nil }
         let lastSeen = UserDefaults.standard.string(forKey: lastSeenVersionKey)
         return lastSeen == version ? nil : entry
+    }
+
+    /// P20: the Qwen offer, shown once to an updated install that kept
+    /// Apple Intelligence where Qwen would have been the default.
+    static func qwenOffer(shows: Bool) -> WhatsNewEntry? {
+        guard shows else { return nil }
+        let size = CleanupModelRow.gigabytes(MLXCleanup.totalBytes)
+        return WhatsNewEntry(
+            version: "qwen-offer",
+            tagline: "NEW IN REED",
+            title: "A stronger cleanup model, if you want it",
+            intro: "Reed can now clean dictations with Qwen 3.5, a model that runs on your Mac. "
+                + "Your cleanup stays as it is until you choose.",
+            items: [
+                WhatsNewItem(icon: "waveform", title: "Parakeet Ultra",
+                             body: "A more accurate speech model, already installed in the background."),
+                WhatsNewItem(icon: "sparkles", title: "Qwen 3.5 cleanup",
+                             body: "Resolves corrections and false starts more often. "
+                                + "\(size) download, about 3\u{00A0}GB of memory while in use."),
+                WhatsNewItem(icon: "lock", title: "Still on your Mac",
+                             body: "Both run on device. Nothing you say leaves your Mac."),
+            ],
+            footnote: "You can download it later in Settings › Cleanup.",
+            action: .downloadQwen)
+    }
+
+    /// The sheet closed: its version is seen, and a shown Qwen offer is
+    /// no longer owed (Settings › Cleanup keeps offering it).
+    static func closed(_ entry: WhatsNewEntry) {
+        markSeen()
+        if entry.action == .downloadQwen { CleanupModelUpdate.offerPending = false }
     }
 
     /// Stamp the current version as seen. Idempotent — safe to call from the

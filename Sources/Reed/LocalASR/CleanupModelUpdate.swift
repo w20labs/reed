@@ -26,11 +26,26 @@ enum CleanupModelUpdate {
     }
 
     /// Pure, so every case is tested. nil: already checked, nothing to do.
-    static func decide(alreadyChecked: Bool, onboarded: Bool, stored: CleanupModelChoice?,
-                       cleanupOn: Bool, qwenEligible: Bool) -> Decision? {
-        guard !alreadyChecked else { return nil }
-        guard onboarded, stored == nil else { return Decision(store: nil, offer: false) }
-        return Decision(store: .apple, offer: cleanupOn && qwenEligible)
+    /// `earlierVersionRan`: an earlier version left setup state behind,
+    /// finished or not. 0.3.5 saves the cleanup tier and the setup step as
+    /// it goes, so an install paused mid-setup is an update too: left on the
+    /// default, launch would fetch Qwen before any opt-in (PR #36 review).
+    /// Only a finished setup is offered Qwen in What's New; a paused one
+    /// meets the picker when setup resumes.
+    struct Install {
+        var alreadyChecked: Bool
+        var earlierVersionRan: Bool
+        var onboarded: Bool
+        var stored: CleanupModelChoice?
+        var cleanupOn: Bool
+    }
+
+    static func decide(_ install: Install, qwenEligible: Bool) -> Decision? {
+        guard !install.alreadyChecked else { return nil }
+        guard install.earlierVersionRan || install.onboarded, install.stored == nil else {
+            return Decision(store: nil, offer: false)
+        }
+        return Decision(store: .apple, offer: install.onboarded && install.cleanupOn && qwenEligible)
     }
 
     /// Runs from `ReedApp.init`, before anything reads the choice
@@ -38,10 +53,12 @@ enum CleanupModelUpdate {
     static func runOnce(defaults: UserDefaults = .standard, qwenEligible: Bool = qwenWouldBeDefault) {
         let stored = defaults.string(forKey: CleanupModelChoice.key).flatMap(CleanupModelChoice.init(rawValue:))
         let tier = LocalCleanupTier(rawValue: defaults.string(forKey: LocalCleanup.tierKey) ?? "") ?? .basic
-        guard let decision = decide(alreadyChecked: defaults.bool(forKey: checkedKey),
-                                    onboarded: defaults.bool(forKey: OnboardingState.completedKey),
-                                    stored: stored, cleanupOn: tier == .ai, qwenEligible: qwenEligible)
-        else { return }
+        let earlier = defaults.object(forKey: LocalCleanup.tierKey) != nil
+            || defaults.object(forKey: OnboardingState.savedStepKey) != nil
+        let install = Install(alreadyChecked: defaults.bool(forKey: checkedKey), earlierVersionRan: earlier,
+                              onboarded: defaults.bool(forKey: OnboardingState.completedKey),
+                              stored: stored, cleanupOn: tier == .ai)
+        guard let decision = decide(install, qwenEligible: qwenEligible) else { return }
         defaults.set(true, forKey: checkedKey)
         if let choice = decision.store {
             defaults.set(choice.rawValue, forKey: CleanupModelChoice.key)

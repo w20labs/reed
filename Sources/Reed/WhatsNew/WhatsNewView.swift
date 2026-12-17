@@ -96,13 +96,15 @@ struct WhatsNewView: View {
 
             HStack(spacing: 8) {
                 if entry.action == .downloadQwen {
+                    // Return dismisses: a 3.1 GB download takes a click,
+                    // never a key pressed as the window opens (PR #36 review).
                     Button("Not now", action: onDismiss)
                         .buttonStyle(.bordered)
                         .controlSize(.regular)
-                    Button("Download Qwen (\(CleanupModelRow.gigabytes(MLXCleanup.totalBytes)))", action: onDownloadQwen)
-                        .buttonStyle(.borderedProminent)
-                        .controlSize(.regular)
                         .keyboardShortcut(.defaultAction)
+                    Button("Download Qwen (\(CleanupModelRow.gigabytes(MLXCleanup.totalBytes)))", action: onDownloadQwen)
+                        .buttonStyle(.bordered)
+                        .controlSize(.regular)
                 } else {
                     Button("Open Settings", action: onOpenSettings)
                         .buttonStyle(.bordered)

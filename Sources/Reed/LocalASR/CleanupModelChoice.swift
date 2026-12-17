@@ -101,6 +101,15 @@ final class CleanupModelStatus: ObservableObject {
     func choose(_ choice: CleanupModelChoice) {
         UserDefaults.standard.set(choice.rawValue, forKey: CleanupModelChoice.key)
         self.choice = choice
+        // A choice is the answer to the P20 offer: it is no longer owed.
+        CleanupModelUpdate.offerPending = false
+        // Choosing Qwen is choosing model cleanup: a `.basic` tier (an older
+        // install, the debug menu) shows the checkbox on but loads no model,
+        // so Qwen would never come (PR #36 review). Off stays off.
+        if choice == .qwen, LocalCleanup.tier == .basic {
+            LocalCleanup.setTier(.ai)
+            cleanupOn = true
+        }
         sync()
     }
 

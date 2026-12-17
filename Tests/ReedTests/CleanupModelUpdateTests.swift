@@ -60,6 +60,21 @@ final class CleanupModelUpdateTests: XCTestCase {
         XCTAssertFalse(offerOwed)
     }
 
+    func testAnUpdatePausedInEarlierSetupKeepsAppleWithNoOffer() {
+        // 0.3.5 saved the tier at its Cleanup step; the user quit before Done.
+        defaults.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
+        defaults.set(OnboardingState.Step.cleanup.rawValue, forKey: OnboardingState.savedStepKey)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue, "launch must not fetch Qwen before an opt-in")
+        XCTAssertFalse(offerOwed, "setup resumes with the picker")
+    }
+
+    func testAnUpdatePausedBeforeTheCleanupStepIsAnUpdateToo() {
+        defaults.set(OnboardingState.Step.cleanup.rawValue - 3, forKey: OnboardingState.savedStepKey)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue)
+    }
+
     // MARK: - New installs keep the Qwen default
 
     func testAFreshInstallIsLeftOnItsDefaultEvenAfterSetup() {
@@ -113,5 +128,46 @@ final class CleanupModelUpdateTests: XCTestCase {
         XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: gb8), [])
         XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, cleanupOn: false, physicalMemory: gb16), [])
         XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .downloaded, physicalMemory: gb16).map(\.action), [.remove])
+    }
+}
+
+/// Choosing a model is the answer to the offer, and choosing Qwen gives it a
+/// tier that loads it. Drives the real `CleanupModelStatus.choose`.
+@MainActor
+final class CleanupModelChooseTests: XCTestCase {
+    private var saved: [String: Any?] = [:]
+    private let keys = [CleanupModelChoice.key, LocalCleanup.tierKey, CleanupModelUpdate.offerKey]
+
+    override func setUp() async throws {
+        for key in keys { saved[key] = UserDefaults.standard.object(forKey: key) }
+    }
+
+    override func tearDown() async throws {
+        for key in keys {
+            if let value = saved[key] ?? nil { UserDefaults.standard.set(value, forKey: key) }
+            else { UserDefaults.standard.removeObject(forKey: key) }
+        }
+    }
+
+    func testChoosingQwenOnABasicTierTurnsModelCleanupOn() {
+        LocalCleanup.setTier(.basic)
+        CleanupModelStatus.shared.choose(.qwen)
+        XCTAssertEqual(LocalCleanup.tier, .ai)
+        XCTAssertTrue(CleanupModelChoice.keepsQwenLoaded(choice: .qwen, tier: LocalCleanup.tier, modelsRun: true),
+                      "the download the button promised now starts")
+    }
+
+    func testChoosingQwenLeavesCleanupOffAlone() {
+        LocalCleanup.setTier(.off)
+        CleanupModelStatus.shared.choose(.qwen)
+        XCTAssertEqual(LocalCleanup.tier, .off)
+    }
+
+    func testAnyChoiceAnswersTheOffer() {
+        for choice in CleanupModelChoice.allCases {
+            CleanupModelUpdate.offerPending = true
+            CleanupModelStatus.shared.choose(choice)
+            XCTAssertFalse(CleanupModelUpdate.offerPending, "\(choice)")
+        }
     }
 }

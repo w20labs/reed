@@ -76,7 +76,7 @@ enum WhatsNew {
                 + "Your cleanup stays as it is until you choose.",
             items: [
                 WhatsNewItem(icon: "waveform", title: "Parakeet Ultra",
-                             body: "A more accurate speech model, already installed in the background."),
+                             body: "A more accurate speech model. It installs in the background; dictation keeps working meanwhile."),
                 WhatsNewItem(icon: "sparkles", title: "Qwen 3.5 cleanup",
                              body: "Resolves corrections and false starts more often. "
                                 + "\(size) download, about 3\u{00A0}GB of memory while in use."),

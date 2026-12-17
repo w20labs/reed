@@ -9,7 +9,11 @@ instead; see the [README](../README.md).
 Requirements:
 
 - macOS 14+ on Apple Silicon.
-- **Xcode 15.4+ installed in `/Applications/Xcode.app`.** `KeyboardShortcuts`
+- **Xcode 26 or later installed in `/Applications/Xcode.app`.** CI and releases
+  build with it, and the macOS 26 SDK is what compiles Apple's cleanup model in.
+  Older toolchains resolve a different dependency set than `Package.resolved`
+  pins (swift-huggingface's Swift 6.0 manifest), which the notice check rejects.
+  `KeyboardShortcuts`
   uses `#Preview` macros that need the full Xcode toolchain; the Command Line
   Tools alone are not enough. The build script routes through Xcode when it is
   present.
@@ -31,8 +35,9 @@ accessibility permissions with the right binary identity.
 ## Pipeline
 
 Fully on-device: hotkey → AVAudioEngine capture → on-device denoise
-(FastEnhancer) → Parakeet v3 speech recognition (FluidAudio, Neural Engine) →
-deterministic vocabulary/spoken-forms pass → Apple Foundation Models cleanup
+(FastEnhancer) → Parakeet Ultra speech recognition (FluidAudio, Neural Engine) →
+deterministic vocabulary/spoken-forms pass → model cleanup, Qwen3.5-4B on MLX or
+Apple Foundation Models as chosen, with the rules pass when neither can run
 (per sentence, alignment-gated) → text injection (Accessibility API with a
 clipboard+⌘V fallback).
 

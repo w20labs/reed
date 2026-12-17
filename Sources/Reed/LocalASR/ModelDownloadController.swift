@@ -7,7 +7,7 @@ import SwiftUI
 /// not view-owned: closing a window must not stop the download.
 ///
 /// The rules it encodes:
-/// - One model, no choice. `start()` is the consent for the 461 MB fetch;
+/// - One model, no choice. `start()` is the consent for the 632 MB fetch;
 ///   there is nothing to pick.
 /// - The bar covers BOTH phases: the bytes, then the first CoreML compile
 ///   for this chip (FluidAudio's `.compiling` phase, tens of seconds, no
@@ -62,7 +62,7 @@ final class ModelDownloadController: ObservableObject {
     /// missing or corrupt re-downloads on its own, with the same progress
     /// flow as onboarding (P15). Dictation meanwhile waits on the HUD.
     func repairIfNeeded() {
-        // Never from a test process: a 461 MB download is not a unit test's
+        // Never from a test process: a 632 MB download is not a unit test's
         // business, and CI has no model on purpose (2026-09-03).
         guard NSClassFromString("XCTestCase") == nil else { return }
         guard UserDefaults.standard.bool(forKey: OnboardingState.completedKey),

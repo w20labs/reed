@@ -12,8 +12,9 @@ enum ModelStore {
 
     enum SpeechModel {
         static let name = "Parakeet Ultra"
-        /// Measured on disk for the int8 Ultra bundle (2026-12-14).
-        static let sizeMB = 617
+        /// The Ultra bundle's 20 files: 632,314,500 bytes, decimal MB as
+        /// Finder counts (PR #35 review, matching the upstream file list).
+        static let sizeMB = 632
         static let detail = "Names, jargon and accents, on the Neural Engine. The recognizer behind every dictation."
     }
 

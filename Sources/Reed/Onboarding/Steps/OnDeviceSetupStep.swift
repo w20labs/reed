@@ -2,7 +2,7 @@ import AppKit
 import SwiftUI
 
 /// The speech-model step (P15, DECIDED 2026-09-02): one card, no choice.
-/// The Download button is the consent for the 461 MB fetch; one bar covers
+/// The Download button is the consent for the 632 MB fetch; one bar covers
 /// the bytes and the first CoreML compile; Continue is gated by
 /// `OnboardingState.canAdvance` on `ModelStore.isSpeechModelReady` — proven
 /// to load, not merely fetched — so the first dictation is never a cold one.

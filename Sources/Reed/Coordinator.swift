@@ -219,7 +219,7 @@ final class Coordinator: ObservableObject {
             // nothing to pick any more — ReedApp's launch task repairs it on
             // its own (ModelDownloadController.repairIfNeeded), and NOT from
             // here: every Coordinator() a test constructs runs this task, and
-            // a 461 MB download is not a unit test's business (CI, 2026-09-03).
+            // a 632 MB download is not a unit test's business (CI, 2026-09-03).
         }
     }
 

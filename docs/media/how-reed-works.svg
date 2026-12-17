@@ -1,6 +1,6 @@
 <svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 960 500" width="960" height="500" role="img" aria-labelledby="title desc">
 <title id="title">How Reed works</title>
-<desc id="desc">Hold the shortcut and speak. Reed records, splits the recording at pauses, and sends each segment through on-device denoising, Parakeet v3 speech recognition and cleanup while you keep talking. On release the segments are joined in order and typed at your cursor. Nothing leaves the Mac.</desc>
+<desc id="desc">Hold the shortcut and speak. Reed records, splits the recording at pauses, and sends each segment through on-device denoising, Parakeet Ultra speech recognition and cleanup while you keep talking. On release the segments are joined in order and typed at your cursor. Nothing leaves the Mac.</desc>
 <style>
 svg{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvetica,Arial,sans-serif;
 --bg:#faf9f7;--card:#fff;--line:#e2dfda;--ink:#26262a;--dim:#5c5c63;--accent:#2b7a53;--soft:#e2f1e8;--on:#fff}
@@ -96,12 +96,12 @@ svg{font-family:-apple-system,BlinkMacSystemFont,"SF Pro Text","Segoe UI",Helvet
 <rect class="hi hi-recognize" x="272" y="238" width="270" height="110" rx="12"/>
 <text class="n" x="288" y="260">5 · RECOGNIZE</text>
 <text class="t" x="288" y="280">Speech to words</text>
-<text class="s" x="288" y="298">Parakeet v3 on the Neural Engine</text>
+<text class="s" x="288" y="298">Parakeet Ultra on the Neural Engine</text>
 <rect class="card" x="566" y="238" width="346" height="110" rx="12"/>
 <rect class="hi hi-cleanup" x="566" y="238" width="346" height="110" rx="12"/>
 <text class="n" x="582" y="260">6 · CLEAN UP</text>
 <text class="t" x="582" y="280">Drop the ums, fix the punctuation</text>
-<text class="s" x="582" y="298">Rules first, then Apple Intelligence if needed.</text>
+<text class="s" x="582" y="298">Rules first, then Qwen or Apple Intelligence.</text>
 <text class="s" x="582" y="314">AI edits are checked word by word.</text>
 <rect class="card" x="48" y="380" width="864" height="64" rx="12"/>
 <rect class="hi hi-field" x="48" y="380" width="864" height="64" rx="12"/>

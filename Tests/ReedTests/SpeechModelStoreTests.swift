@@ -46,7 +46,7 @@ final class SpeechModelStoreTests: XCTestCase {
 
     func testTheProductNamesTheModelAndItsSize() {
         XCTAssertEqual(ModelStore.SpeechModel.name, "Parakeet Ultra")
-        XCTAssertEqual(ModelStore.SpeechModel.sizeMB, 617)
+        XCTAssertEqual(ModelStore.SpeechModel.sizeMB, 632)
         XCTAssertTrue(ParakeetFlag.supportedVariants.contains(ModelStore.speechModelVariant))
     }
 

@@ -40,7 +40,7 @@ Comparing options? See Reed next to [Wispr Flow](https://reed.w20.ai/wispr-flow-
 2. Open it. A short setup asks for the microphone, for Accessibility (so Reed can type at your cursor), and for your shortcut (the default is holding <kbd>⌃</kbd><kbd>⌥</kbd>).
 3. Reed downloads its speech model once (about 632 MB), then you try a first dictation right in the setup window. On macOS 26 with 16 GB of memory or more, setup also downloads the Qwen cleanup model (3.1 GB); you can choose Apple Intelligence instead, there or later in Settings › Cleanup.
 
-**Updating from Reed 0.3.5 or earlier:** on its first launch the new version downloads Parakeet Ultra (632 MB) in the background, keeps dictating with the previous model until Ultra is ready, then removes the old one. On macOS 26 with 16 GB of memory or more and AI cleanup on, it also downloads Qwen (3.1 GB) unless you have chosen Apple Intelligence in Settings › Cleanup.
+**Updating from Reed 0.3.5 or earlier:** on its first launch the new version downloads Parakeet Ultra (632 MB) in the background, keeps dictating with the previous model until Ultra is ready, then removes the old one. Your cleanup stays as it was: Apple Intelligence when it is on, the rules otherwise. On macOS 26 with 16 GB of memory or more, What's New offers Qwen with a Download Qwen (3.1 GB) button, and Settings › Cleanup keeps the offer.
 
 Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macOS 26: Qwen runs on the Mac itself, or Apple Intelligence when it is turned on. Other Macs use the rules-based cleanup automatically. Reed checks for updates itself.
 
@@ -48,7 +48,7 @@ Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macO
 
 Dictation has no network path: no audio, no transcripts, no requests. The app's network gate (`GateURLProtocol`) enforces it, and you can confirm it with any network monitor, such as Little Snitch.
 
-The network is used for three things only: downloading the speech model and the Qwen cleanup model, during setup, on the first launch after an update, or when you choose Qwen in Settings › Cleanup (both from Hugging Face), and checking for updates (Sparkle, from Reed's release bucket). Like any web request, those carry your Mac's IP address, and the update check names the app and Sparkle versions in its user agent. Details: [what Reed collects](https://reed.w20.ai/legal/what-we-collect).
+The network is used for three things only: downloading the speech model (during setup, or on the first launch after an update) and the Qwen cleanup model (during setup, or when you choose to download it), both from Hugging Face, and checking for updates (Sparkle, from Reed's release bucket). Like any web request, those carry your Mac's IP address, and the update check names the app and Sparkle versions in its user agent. Details: [what Reed collects](https://reed.w20.ai/legal/what-we-collect).
 
 ## How it works
 

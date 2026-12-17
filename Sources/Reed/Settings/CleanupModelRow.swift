@@ -32,7 +32,7 @@ struct CleanupModelRow: View {
         }
     }
 
-    enum NoteAction: Equatable { case retry, remove }
+    enum NoteAction: Equatable { case retry, remove, download }
 
     struct Note: Equatable {
         let text: String
@@ -47,8 +47,13 @@ struct CleanupModelRow: View {
                       physicalMemory: UInt64) -> [Note] {
         switch choice {
         case .apple:
-            guard phase == .downloaded else { return [] }
-            return [Note(text: "Qwen's download (\(gigabytes(MLXCleanup.totalBytes))) is still on this Mac.", action: .remove)]
+            if phase == .downloaded {
+                return [Note(text: "Qwen's download (\(gigabytes(MLXCleanup.totalBytes))) is still on this Mac.", action: .remove)]
+            }
+            // P20: where Qwen would be the default, the offer stays here
+            // after What's New is dismissed.
+            guard phase == .absent, cleanupOn, physicalMemory >= CleanupModelChoice.qwenDefaultMemory else { return [] }
+            return [Note(text: "Qwen 3.5 resolves corrections and false starts more often, on this Mac.", action: .download)]
         case .qwen:
             guard cleanupOn else { return [] }
             var notes: [Note] = []
@@ -95,6 +100,9 @@ struct CleanupModelRow: View {
                 switch note.action {
                 case .retry: Button("Try again") { status.choose(.qwen) }.buttonStyle(SecondaryButtonStyle())
                 case .remove: Button("Remove") { status.removeDownload() }.buttonStyle(SecondaryButtonStyle())
+                case .download:
+                    Button("Download Qwen (\(Self.gigabytes(MLXCleanup.totalBytes)))") { status.choose(.qwen) }
+                        .buttonStyle(SecondaryButtonStyle())
                 case nil: EmptyView()
                 }
             }

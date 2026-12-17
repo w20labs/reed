@@ -84,9 +84,13 @@ final class CleanupModelStatus: ObservableObject {
     /// older and is dropped (PR #33 review: it turned "downloaded" back into
     /// "loading" after the user had switched away).
     private var phaseGeneration = 0
-    /// Whether cleanup is on; with it off Qwen is never loaded, so the row
-    /// has no progress to report.
-    @Published private(set) var cleanupOn = LocalCleanup.tier != .off
+    /// The cleanup setting, as last synced.
+    @Published private(set) var tier = LocalCleanup.tier
+    /// Whether a model may load: `.ai` only, the same rule as
+    /// `keepsQwenLoaded`. Under `.off` or `.basic` Qwen never loads, so the
+    /// row has no progress to report (PR #36 review: `.basic` showed
+    /// "Getting ready" for good).
+    var cleanupOn: Bool { tier == .ai }
 
     /// How a settings change reaches the model. A test swaps it to count
     /// calls; under XCTest it does nothing by default, so no test process
@@ -101,6 +105,14 @@ final class CleanupModelStatus: ObservableObject {
     func choose(_ choice: CleanupModelChoice) {
         UserDefaults.standard.set(choice.rawValue, forKey: CleanupModelChoice.key)
         self.choice = choice
+        // A choice is the answer to the P20 offer: it is no longer owed.
+        CleanupModelUpdate.offerPending = false
+        // Choosing Qwen is choosing model cleanup: a `.basic` tier (an older
+        // install, the debug menu) shows the checkbox on but loads no model,
+        // so Qwen would never come (PR #36 review). Off stays off.
+        if choice == .qwen, LocalCleanup.tier == .basic {
+            LocalCleanup.setTier(.ai)
+        }
         sync()
     }
 
@@ -109,7 +121,7 @@ final class CleanupModelStatus: ObservableObject {
     /// `CleanupModelChoice.keepsQwenLoaded`, re-read by the actor itself.
     func sync() {
         choice = CleanupModelChoice.current
-        cleanupOn = LocalCleanup.tier != .off
+        tier = LocalCleanup.tier
         Self.reconcileModel()
     }
 

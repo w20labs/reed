@@ -11,10 +11,17 @@ struct MacChip: Equatable {
     let name: String
     let tier: Tier
 
+    /// Exactly "Apple M<n>" plus an optional Pro, Max or Ultra; anything
+    /// else is `.unknown`, which gets the fast model (PR #38 review: "Apple
+    /// M4 Max Pro" or "Apple Magic Max" read as a Max).
     static func parse(brand: String) -> MacChip {
         let words = brand.split(separator: " ").map(String.init)
-        guard words.count >= 2, words[0] == "Apple", words[1].hasPrefix("M") else { return MacChip(name: "", tier: .unknown) }
+        guard words.count >= 2, words[0] == "Apple", words[1].count > 1, words[1].first == "M",
+              words[1].dropFirst().allSatisfy(\.isASCII), Int(words[1].dropFirst()) != nil else {
+            return MacChip(name: "", tier: .unknown)
+        }
         let name = words.dropFirst().joined(separator: " ")
+        guard words.count <= 3 else { return MacChip(name: name, tier: .unknown) }
         switch words.count == 2 ? "" : words[2] {
         case "": return MacChip(name: name, tier: .base)
         case "Pro": return MacChip(name: name, tier: .pro)
@@ -64,6 +71,15 @@ enum CleanupModelAdvice {
         }
     }
 
+    /// Whether the row should speak for Qwen: the measured time once there
+    /// is one, the chip until then. Advice only: the default never moves on
+    /// a measurement (PR #38 review: Apple's row recommended Qwen "under a
+    /// second" right after Qwen's row had measured 2.5 s).
+    static func advisesQwen(_ mac: ThisMac) -> Bool {
+        if let ms = mac.qwenMs { return ms < slowMs && mac.memory >= CleanupModelChoice.qwenDefaultMemory }
+        return recommended(mac) == .qwen
+    }
+
     /// Qwen's expected time per dictation on this chip, before any is measured.
     static func expectedQwen(_ chip: MacChip) -> String? {
         switch chip.tier {
@@ -85,12 +101,28 @@ enum CleanupModelAdvice {
     }
 }
 
-/// Qwen's recent cleanup times, kept across launches so the row can say how
-/// long Qwen really takes here rather than what the chip suggests.
+/// Qwen's recent cleanup times, one per dictation (the whole model pass,
+/// every chunk), kept across launches so the row can say how long Qwen
+/// really takes here. Stored with the chip and model revision they were
+/// measured on; any other identity reads as no timings (PR #38 review:
+/// a 0.5 s median carried over to an M2 through restored preferences).
 enum QwenTimings {
-    static let key = "reed.cleanupModel.qwenRecentMs"
+    static let key = "reed.cleanupModel.qwenTimings"
     static let kept = 10
     static let minimumSamples = 3
+
+    static var identity: String { "\(MacChip.current.name)|\(MLXCleanup.revision)" }
+
+    static func samples(in defaults: UserDefaults = .standard, for identity: String = identity) -> [Double] {
+        guard let stored = defaults.dictionary(forKey: key), stored["for"] as? String == identity else { return [] }
+        return stored["ms"] as? [Double] ?? []
+    }
+
+    static func record(_ ms: Double, in defaults: UserDefaults = .standard, for identity: String = identity) -> [Double] {
+        let samples = adding(ms, to: self.samples(in: defaults, for: identity))
+        defaults.set(["for": identity, "ms": samples], forKey: key)
+        return samples
+    }
 
     static func adding(_ ms: Double, to samples: [Double]) -> [Double] {
         Array((samples + [ms]).suffix(kept))

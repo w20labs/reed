@@ -71,7 +71,7 @@ struct CleanupModelRow: View {
             if let speed = qwenSpeed(mac) { notes.append(speed) }
             if mac.memory < CleanupModelChoice.qwenDefaultMemory {
                 notes.append(Note(text: "This Mac has \(mac.memory >> 30)\u{00A0}GB of memory - Qwen may slow other apps down. "
-                    + "Apple Intelligence is lighter.", amber: true))
+                    + "Apple Intelligence is lighter.", amber: true, action: .useApple))
             }
             return notes
         }
@@ -82,11 +82,19 @@ struct CleanupModelRow: View {
     }
 
     /// With Apple's model chosen: what this Mac would gain or pay with Qwen
-    /// (P21). Where Qwen is recommended the download is offered here, which
-    /// is also where the P20 offer stays after What's New is dismissed.
+    /// (P21), from Qwen's measured time when there is one. Where Qwen is
+    /// advised and absent, the download is offered here, which is also where
+    /// the P20 offer stays after What's New is dismissed.
     private static func appleAdvice(phase: QwenPhase, mac: ThisMac) -> Note {
         let here = CleanupModelAdvice.thisMac(mac.chip)
-        if CleanupModelAdvice.recommended(mac) == .qwen {
+        if let ms = mac.qwenMs {
+            let took = CleanupModelAdvice.measured(ms)
+            return CleanupModelAdvice.advisesQwen(mac)
+                ? Note(text: "Qwen took \(took) per dictation on \(here): more accurate, and quick enough here.",
+                       action: phase == .absent ? .download : nil)
+                : Note(text: "Recommended for \(here). Qwen took \(took) per dictation here.")
+        }
+        if CleanupModelAdvice.advisesQwen(mac) {
             let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { ", \($0) per dictation" } ?? ""
             return Note(text: "Qwen is recommended for \(here): more accurate\(speed).",
                         action: phase == .absent ? .download : nil)
@@ -96,18 +104,19 @@ struct CleanupModelRow: View {
     }
 
     /// With Qwen chosen: how long it takes here, measured once it has
-    /// cleaned a few dictations, estimated from the chip until then.
+    /// cleaned a few dictations, estimated from the chip until then. Under
+    /// 16 GB the memory note says what matters, and one amber note is
+    /// enough (PR #38 review: three notes pushed setup's introduction out).
     private static func qwenSpeed(_ mac: ThisMac) -> Note? {
+        guard mac.memory >= CleanupModelChoice.qwenDefaultMemory else { return nil }
         let here = CleanupModelAdvice.thisMac(mac.chip)
         if let ms = mac.qwenMs {
             let text = "Qwen takes \(CleanupModelAdvice.measured(ms)) per dictation on \(here)."
-            return ms >= CleanupModelAdvice.slowMs
-                ? Note(text: text + " Apple Intelligence is faster.", amber: true, action: .useApple)
-                : Note(text: text)
+            return CleanupModelAdvice.advisesQwen(mac)
+                ? Note(text: text)
+                : Note(text: text + " Apple Intelligence is faster.", amber: true, action: .useApple)
         }
-        // Under 16 GB the memory note below says what matters.
-        guard mac.memory >= CleanupModelChoice.qwenDefaultMemory else { return nil }
-        if CleanupModelAdvice.recommended(mac) == .qwen {
+        if CleanupModelAdvice.advisesQwen(mac) {
             return CleanupModelAdvice.expectedQwen(mac.chip).map { Note(text: "Recommended for \(here): Qwen takes \($0) per dictation.") }
         }
         let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { "takes \($0) per dictation" } ?? "can be slow"

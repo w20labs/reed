@@ -39,6 +39,15 @@ enum CleanupModelChoice: String, CaseIterable {
         CleanupModelAdvice.recommended(mac)
     }
 
+    /// Saves the choice in effect when nothing is saved yet, so a later
+    /// change to the default never moves a set-up user to another model
+    /// (PR #38 review: a 16 GB M2 that 0.4.0 put on Qwen moved to Apple).
+    /// Called when setup completes.
+    static func pinCurrent(defaults: UserDefaults = .standard) {
+        guard defaults.string(forKey: key).flatMap(CleanupModelChoice.init(rawValue:)) == nil else { return }
+        defaults.set(defaultChoice(ThisMac(chip: .current, memory: ProcessInfo.processInfo.physicalMemory)).rawValue, forKey: key)
+    }
+
     var label: String {
         switch self {
         case .qwen: return "Qwen 3.5 (4B)"
@@ -87,7 +96,7 @@ final class CleanupModelStatus: ObservableObject {
     /// The cleanup setting, as last synced.
     @Published private(set) var tier = LocalCleanup.tier
     /// Qwen's typical cleanup time here (`QwenTimings`), nil until measured.
-    @Published private(set) var qwenMs = QwenTimings.median(UserDefaults.standard.array(forKey: QwenTimings.key) as? [Double] ?? [])
+    @Published private(set) var qwenMs = QwenTimings.median(QwenTimings.samples())
     /// Whether a model may load: `.ai` only, the same rule as
     /// `keepsQwenLoaded`. Under `.off` or `.basic` Qwen never loads, so the
     /// row has no progress to report (PR #36 review: `.basic` showed
@@ -127,11 +136,9 @@ final class CleanupModelStatus: ObservableObject {
         Self.reconcileModel()
     }
 
-    /// One measured Qwen cleanup (`MLXCleanup.cleanIfReady`).
+    /// One dictation's Qwen cleanup, timed by `LocalCleanup.applyWithPath`.
     func recordQwen(ms: Double) {
-        let samples = QwenTimings.adding(ms, to: UserDefaults.standard.array(forKey: QwenTimings.key) as? [Double] ?? [])
-        UserDefaults.standard.set(samples, forKey: QwenTimings.key)
-        qwenMs = QwenTimings.median(samples)
+        qwenMs = QwenTimings.median(QwenTimings.record(ms))
     }
 
     func apply(_ phase: QwenPhase, generation: Int) {

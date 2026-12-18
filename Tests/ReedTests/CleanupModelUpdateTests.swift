@@ -28,7 +28,7 @@ final class CleanupModelUpdateTests: XCTestCase {
 
     func testAnUpdatedInstallWithCleanupOnKeepsAppleAndIsOfferedQwen() {
         installed035(tier: .ai)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue, "no 3.1 GB download on update")
         XCTAssertTrue(offerOwed)
         XCTAssertEqual(defaults.string(forKey: LocalCleanup.tierKey), LocalCleanupTier.ai.rawValue)
@@ -36,7 +36,7 @@ final class CleanupModelUpdateTests: XCTestCase {
 
     func testCleanupOffStaysOffWithNoOffer() {
         installed035(tier: .off)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         XCTAssertEqual(defaults.string(forKey: LocalCleanup.tierKey), LocalCleanupTier.off.rawValue)
         XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue, "turning cleanup on later stays on Apple")
         XCTAssertFalse(offerOwed)
@@ -46,7 +46,7 @@ final class CleanupModelUpdateTests: XCTestCase {
         for choice in CleanupModelChoice.allCases {
             setUp()
             installed035(tier: .ai, choice: choice)
-            CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+            CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
             XCTAssertEqual(storedChoice, choice.rawValue)
             XCTAssertFalse(offerOwed, "a saved choice is the user's answer")
             tearDown()
@@ -55,7 +55,7 @@ final class CleanupModelUpdateTests: XCTestCase {
 
     func testAMacWhereQwenIsNotTheDefaultIsNotOffered() {
         installed035(tier: .ai)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: false)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: false, qwenOnDisk: false)
         XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue)
         XCTAssertFalse(offerOwed)
     }
@@ -64,35 +64,46 @@ final class CleanupModelUpdateTests: XCTestCase {
         // 0.3.5 saved the tier at its Cleanup step; the user quit before Done.
         defaults.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
         defaults.set(OnboardingState.Step.cleanup.rawValue, forKey: OnboardingState.savedStepKey)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue, "launch must not fetch Qwen before an opt-in")
         XCTAssertFalse(offerOwed, "setup resumes with the picker")
     }
 
     func testAnUpdatePausedBeforeTheCleanupStepIsAnUpdateToo() {
         defaults.set(OnboardingState.Step.cleanup.rawValue - 3, forKey: OnboardingState.savedStepKey)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         XCTAssertEqual(storedChoice, CleanupModelChoice.apple.rawValue)
     }
 
     // MARK: - New installs keep the Qwen default
 
     func testAFreshInstallIsLeftOnItsDefaultEvenAfterSetup() {
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)     // first launch: setup ahead
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)     // first launch: setup ahead
         XCTAssertNil(storedChoice)
         defaults.set(true, forKey: OnboardingState.completedKey)               // setup finishes
         defaults.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)     // next launch
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)     // next launch
         XCTAssertNil(storedChoice, "a fresh install is never taken for an update")
+        XCTAssertFalse(offerOwed)
+    }
+
+    /// PR #38 review: 0.4.0 put a 16 GB base-chip Mac on Qwen by default
+    /// without saving it; P21's default would move it to Apple.
+    func testA040InstallOnQwenStaysOnQwen() {
+        defaults.set(true, forKey: CleanupModelUpdate.checkedKey)              // 0.4.0 ran its P20 check
+        defaults.set(true, forKey: OnboardingState.completedKey)
+        defaults.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: false, qwenOnDisk: true)
+        XCTAssertEqual(storedChoice, CleanupModelChoice.qwen.rawValue)
         XCTAssertFalse(offerOwed)
     }
 
     func testItRunsOnce() {
         installed035(tier: .ai)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         defaults.set(CleanupModelChoice.qwen.rawValue, forKey: CleanupModelChoice.key)   // the user opts in
         defaults.set(false, forKey: CleanupModelUpdate.offerKey)
-        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true)
+        CleanupModelUpdate.runOnce(defaults: defaults, qwenEligible: true, qwenOnDisk: false)
         XCTAssertEqual(storedChoice, CleanupModelChoice.qwen.rawValue)
         XCTAssertFalse(offerOwed)
     }
@@ -100,10 +111,10 @@ final class CleanupModelUpdateTests: XCTestCase {
     // MARK: - The offer
 
     func testTheOfferShowsOnlyWhileAppleIsChosenAndQwenIsAbsent() {
-        XCTAssertTrue(CleanupModelUpdate.offerShows(pending: true, choice: .apple, qwenOnDisk: false))
-        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: false, choice: .apple, qwenOnDisk: false))
-        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: true, choice: .qwen, qwenOnDisk: false))
-        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: true, choice: .apple, qwenOnDisk: true))
+        XCTAssertTrue(CleanupModelUpdate.offerShows(pending: true, choice: .apple, qwenOnDisk: false, eligible: true))
+        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: false, choice: .apple, qwenOnDisk: false, eligible: true))
+        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: true, choice: .qwen, qwenOnDisk: false, eligible: true))
+        XCTAssertFalse(CleanupModelUpdate.offerShows(pending: true, choice: .apple, qwenOnDisk: true, eligible: true))
     }
 
     func testWhatsNewOffersAnExplicitDownload() {

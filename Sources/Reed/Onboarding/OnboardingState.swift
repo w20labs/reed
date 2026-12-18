@@ -140,6 +140,8 @@ final class OnboardingState: ObservableObject {
     nonisolated static func markComplete() {
         UserDefaults.standard.set(true, forKey: completedKey)
         UserDefaults.standard.removeObject(forKey: savedStepKey)
+        // The model the user just saw in setup stays theirs (P21).
+        CleanupModelChoice.pinCurrent()
         // Suppress the What's New sheet for fresh installs: the user just
         // saw a welcome experience covering the current feature set, so
         // surfacing a What's New for the same version would be redundant.

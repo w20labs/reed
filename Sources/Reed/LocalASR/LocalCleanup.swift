@@ -86,8 +86,22 @@ enum LocalCleanup {
             // repair prompt for confirmed-broken speech — it fixes what the
             // generic prompt leaves untouched, but over-repairs clean prose,
             // so it must never see that.
-            return await aiOutcome(text)
+            // P21: one timing per dictation, the whole model pass, so the
+            // row's "per dictation" is what the user waited (PR #38 review:
+            // per-chunk timings let one long dictation fill the sample).
+            let timesQwen = qwenServes
+            let start = Date()
+            let outcome = await aiOutcome(text)
+            if timesQwen, outcome.path == .ai { qwenTimed(Date().timeIntervalSince(start) * 1000) }
+            return outcome
         }
+    }
+
+    /// Where a dictation's Qwen time goes. Off under XCTest unless a test
+    /// sets it, so no test writes the app's timings.
+    nonisolated(unsafe) static var qwenTimed: @Sendable (Double) -> Void = { ms in
+        guard NSClassFromString("XCTestCase") == nil else { return }
+        Task { @MainActor in CleanupModelStatus.shared.recordQwen(ms: ms) }
     }
 
     /// Qwen chosen and loaded: the model tier runs without Apple

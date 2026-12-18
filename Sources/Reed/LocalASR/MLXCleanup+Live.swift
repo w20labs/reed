@@ -19,8 +19,7 @@ extension MLXCleanup.Seams {
         loaded: { loaded in
             QwenLoaded.set(loaded)
             if !loaded { MLX.GPU.clearCache() }
-        },
-        timed: { ms in Task { @MainActor in CleanupModelStatus.shared.recordQwen(ms: ms) } })
+        })
 }
 
 extension MLXCleanup {

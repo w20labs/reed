@@ -71,34 +71,6 @@ final class MLXCleanupLifecycleTests: XCTestCase {
             loaded: { _ in })
     }
 
-    // MARK: - Timing (P21)
-
-    func testOnlyRealCleanupsAreTimedNotTheWarmUpOrAFailure() async {
-        let timed = Box<[Double]>([])
-        var seams = seams()
-        seams.timed = { ms in timed.update { $0.append(ms) } }
-        let cleanup = MLXCleanup(directory: directory, seams: seams)
-        let ready = await cleanup.waitUntilReady()
-        XCTAssertTrue(ready)
-        XCTAssertEqual(timed.get.count, 0, "the warm-up is not a dictation")
-        _ = await cleanup.cleanIfReady(instructions: "i", user: "hello", chunkChars: 5)
-        _ = await cleanup.cleanIfReady(instructions: "i", user: "again", chunkChars: 5)
-        XCTAssertEqual(timed.get.count, 2)
-
-        let failing = MLXCleanup(directory: directory, seams: {
-            var broken = self.seams(load: { _ in Broken() })
-            broken.timed = { ms in timed.update { $0.append(ms) } }
-            return broken
-        }())
-        _ = await failing.waitUntilReady()
-        _ = await failing.cleanIfReady(instructions: "i", user: "x", chunkChars: 1)
-        XCTAssertEqual(timed.get.count, 2, "a failed cleanup is not timed")
-    }
-
-    struct Broken: CleanupGenerator {
-        func generate(instructions: String, user: String, budget: Int) async throws -> String { throw Failure() }
-    }
-
     // MARK: - A cancelled load reports nothing and installs nothing
 
     @MainActor

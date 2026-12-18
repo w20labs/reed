@@ -50,7 +50,8 @@ enum CleanupModelUpdate {
 
     /// Runs from `ReedApp.init`, before anything reads the choice
     /// (`CleanupModelStatus`, the launch reconcile that would fetch Qwen).
-    static func runOnce(defaults: UserDefaults = .standard, qwenEligible: Bool = qwenWouldBeDefault) {
+    static func runOnce(defaults: UserDefaults = .standard, qwenEligible: Bool = qwenWouldBeDefault,
+                        qwenOnDisk: Bool = MLXCleanup.isDownloaded) {
         let stored = defaults.string(forKey: CleanupModelChoice.key).flatMap(CleanupModelChoice.init(rawValue:))
         let tier = LocalCleanupTier(rawValue: defaults.string(forKey: LocalCleanup.tierKey) ?? "") ?? .basic
         let earlier = defaults.object(forKey: LocalCleanup.tierKey) != nil
@@ -58,6 +59,11 @@ enum CleanupModelUpdate {
         let install = Install(alreadyChecked: defaults.bool(forKey: checkedKey), earlierVersionRan: earlier,
                               onboarded: defaults.bool(forKey: OnboardingState.completedKey),
                               stored: stored, cleanupOn: tier == .ai)
+        if let pin = pinned(stored: stored, onboarded: install.onboarded, alreadyChecked: install.alreadyChecked,
+                            qwenOnDisk: qwenOnDisk) {
+            defaults.set(pin.rawValue, forKey: CleanupModelChoice.key)
+            ulog.info("set-up install keeps its cleanup model: \(pin.rawValue)")
+        }
         guard let decision = decide(install, qwenEligible: qwenEligible) else { return }
         defaults.set(true, forKey: checkedKey)
         if let choice = decision.store {
@@ -67,6 +73,16 @@ enum CleanupModelUpdate {
         if decision.offer { defaults.set(true, forKey: offerKey) }
     }
 
+    /// An install that finished setup in a version with the model picker
+    /// (0.4.0: P20 already checked) but never saved a choice was on the
+    /// default of its day. Qwen on disk means that was Qwen; P21 must not
+    /// move it. Without the download it is left to today's default.
+    static func pinned(stored: CleanupModelChoice?, onboarded: Bool, alreadyChecked: Bool,
+                       qwenOnDisk: Bool) -> CleanupModelChoice? {
+        guard stored == nil, onboarded, alreadyChecked, qwenOnDisk else { return nil }
+        return .qwen
+    }
+
     /// Where a fresh install would start on Qwen: macOS 26, a Max or Ultra chip and 16 GB (P21).
     static var qwenWouldBeDefault: Bool {
         guard #available(macOS 26.0, *) else { return false }
@@ -74,9 +90,10 @@ enum CleanupModelUpdate {
     }
 
     /// The offer is still owed and still makes sense: Apple chosen, Qwen
-    /// not on disk.
-    static func offerShows(pending: Bool, choice: CleanupModelChoice, qwenOnDisk: Bool) -> Bool {
-        pending && choice == .apple && !qwenOnDisk
+    /// not on disk, and Qwen still recommended here (P21 review: an offer
+    /// owed under the 16 GB rule outlived it on a base chip).
+    static func offerShows(pending: Bool, choice: CleanupModelChoice, qwenOnDisk: Bool, eligible: Bool = qwenWouldBeDefault) -> Bool {
+        pending && eligible && choice == .apple && !qwenOnDisk
     }
 
     static var offerPending: Bool {

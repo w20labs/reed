@@ -43,23 +43,23 @@ final class CleanupModelAdviceTests: XCTestCase {
     func testOnABaseChipAppleChosenNamesTheTradeOff() {
         let notes = CleanupModelRow.notes(choice: .apple, phase: .absent, mac: .base(16 << 30))
         XCTAssertEqual(notes.map(\.text),
-                       ["Recommended for this Mac (M2). Qwen is more accurate but takes about 2\u{2060}–\u{2060}4\u{00A0}seconds per dictation here."])
+                       ["Recommended for this Mac (M2). Qwen is more accurate but adds about 2\u{2060}–\u{2060}4\u{00A0}seconds to each dictation here."])
         XCTAssertEqual(notes.map(\.action), [nil], "no download offered where Qwen is not recommended")
     }
 
     func testOnABaseChipQwenChosenWarnsAndOffersApple() {
         let notes = CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .base(16 << 30))
-        XCTAssertEqual(notes.map(\.text), ["Qwen takes about 2\u{2060}–\u{2060}4\u{00A0}seconds per dictation on this Mac (M2). Apple Intelligence is faster."])
+        XCTAssertEqual(notes.map(\.text), ["Qwen adds about 2\u{2060}–\u{2060}4\u{00A0}seconds to each dictation on this Mac (M2). Apple Intelligence is faster."])
         XCTAssertEqual(notes.map(\.action), [.useApple])
         XCTAssertTrue(notes[0].amber)
     }
 
     func testAMeasuredTimeReplacesTheEstimate() {
         let slow = CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .max(32 << 30, qwenMs: 2400))
-        XCTAssertEqual(slow.map(\.text), ["Qwen takes about 2.4\u{00A0}s per dictation on this Mac (M3 Max). Apple Intelligence is faster."])
+        XCTAssertEqual(slow.map(\.text), ["Qwen adds about 2.4\u{00A0}s to each dictation on this Mac (M3 Max). Apple Intelligence is faster."])
         XCTAssertEqual(slow.map(\.action), [.useApple])
         let quick = CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .base(16 << 30, qwenMs: 900))
-        XCTAssertEqual(quick.map(\.text), ["Qwen takes about 0.9\u{00A0}s per dictation on this Mac (M2)."])
+        XCTAssertEqual(quick.map(\.text), ["Qwen adds about 0.9\u{00A0}s to each dictation on this Mac (M2)."])
         XCTAssertEqual(quick.map(\.action), [nil])
         XCTAssertFalse(quick[0].amber)
     }
@@ -132,7 +132,7 @@ final class CleanupModelAdviceTests: XCTestCase {
         LocalCleanup.modelCallOverrideForTests = { chunk, _ in LocalCleanup.served?.note(.qwen); return .text(chunk) }
         let allQwen = await LocalCleanup.applyWithPath(to: text)
         XCTAssertEqual(allQwen.path, .ai)
-        XCTAssertNotNil(allQwen.qwenMs)
+        guard case .qwen = allQwen.modelUse else { return XCTFail("\(allQwen.modelUse)") }
         let calls = Timings()
         LocalCleanup.modelCallOverrideForTests = { chunk, _ in
             calls.add(0)
@@ -142,7 +142,7 @@ final class CleanupModelAdviceTests: XCTestCase {
         let mixed = await LocalCleanup.applyWithPath(to: text)
         XCTAssertGreaterThan(calls.values.count, 1, "the probe needs more than one call")
         XCTAssertEqual(mixed.path, .ai)
-        XCTAssertNil(mixed.qwenMs, "Apple's work is not Qwen's time")
+        XCTAssertEqual(mixed.modelUse, .other, "Apple's work is not Qwen's time")
     }
 
     final class Timings: @unchecked Sendable {
@@ -160,10 +160,10 @@ final class CleanupModelAdviceTests: XCTestCase {
         let mac = ThisMac.max(32 << 30, qwenMs: 2500)
         XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: mac).map(\.action), [.useApple])
         let apple = CleanupModelRow.notes(choice: .apple, phase: .downloaded, mac: mac)
-        XCTAssertEqual(apple.first?.text, "Recommended for this Mac (M3 Max). Qwen took about 2.5\u{00A0}s per dictation here.")
+        XCTAssertEqual(apple.first?.text, "Recommended for this Mac (M3 Max). Qwen added about 2.5\u{00A0}s to each dictation here.")
         XCTAssertFalse(apple.contains { $0.action == .download })
         let quick = CleanupModelRow.notes(choice: .apple, phase: .downloaded, mac: .base(16 << 30, qwenMs: 800))
-        XCTAssertEqual(quick.first?.text, "Qwen took about 0.8\u{00A0}s per dictation on this Mac (M2): more accurate, and quick enough here.")
+        XCTAssertEqual(quick.first?.text, "Qwen added about 0.8\u{00A0}s to each dictation on this Mac (M2): more accurate, and quick enough here.")
         XCTAssertEqual(CleanupModelAdvice.recommended(.max(32 << 30, qwenMs: 2500)), .qwen, "the default never moves on a measurement")
     }
 
@@ -176,13 +176,23 @@ final class CleanupModelAdviceTests: XCTestCase {
 
     // MARK: no one is moved
 
-    func testASetUpInstallWithNoSavedChoiceKeeps040sDefault() {
-        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, had040Default: .qwen), .qwen)
-        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, had040Default: .apple), .apple)
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: .apple, onboarded: true, alreadyChecked: true, had040Default: .qwen))
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: false, alreadyChecked: true, had040Default: .qwen), "setup will pin")
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: false, had040Default: .qwen),
+    func testASetUpInstallWithNoSavedChoiceKeepsTheModelItWasOn() {
+        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, qwenStarted: true), .qwen)
+        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, qwenStarted: false), .apple,
+                       "round 3: never on Qwen (macOS 15 then, or under 16 GB): no download after a macOS update")
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: .apple, onboarded: true, alreadyChecked: true, qwenStarted: true))
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: false, alreadyChecked: true, qwenStarted: true), "setup will pin")
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: false, qwenStarted: true),
                      "an update from 0.3.5 is P20's to decide")
+    }
+
+    func testAnInterruptedFirstDownloadStillCountsAsStarted() throws {
+        let dir = FileManager.default.temporaryDirectory.appending(path: "qwen-started-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: dir) }
+        XCTAssertFalse(CleanupModelUpdate.qwenStarted(in: dir))
+        _ = try MLXCleanup.filesToFetch(MLXCleanup.files, in: dir)        // what the download does first
+        XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [], "no file has landed yet")
+        XCTAssertTrue(CleanupModelUpdate.qwenStarted(in: dir), "an empty folder still means 0.4.0 started Qwen")
     }
 
     func testFinishingSetupSavesTheChoiceItShowed() throws {

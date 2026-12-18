@@ -36,8 +36,8 @@ enum LocalCleanup {
         let text: String
         let path: Path
         let reason: String?
-        /// The model pass's time when Qwen served all of it (P21).
-        var qwenMs: Double?
+        /// Which models the pass called, whatever the path (P21).
+        var modelUse: ModelUse = .none
     }
 
     static func apply(to text: String) async -> String {
@@ -93,17 +93,9 @@ enum LocalCleanup {
             let ledger = ModelLedger()
             let start = Date()
             var outcome = await LocalCleanup.$served.withValue(ledger) { await aiOutcome(text) }
-            if outcome.path == .ai, ledger.qwenOnly { outcome.qwenMs = Date().timeIntervalSince(start) * 1000 }
+            outcome.modelUse = ledger.use(from: start, to: Date())
             return outcome
         }
-    }
-
-    /// Where a dictation's Qwen time goes, once per press at delivery. Off
-    /// under XCTest unless a test sets it, so no test writes the app's
-    /// timings.
-    nonisolated(unsafe) static var qwenTimed: @Sendable (Double) -> Void = { ms in
-        guard NSClassFromString("XCTestCase") == nil else { return }
-        Task { @MainActor in CleanupModelStatus.shared.recordQwen(ms: ms) }
     }
 
     /// Qwen chosen and loaded: the model tier runs without Apple

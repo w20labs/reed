@@ -112,7 +112,7 @@ final class CleanupModelChoiceTests: XCTestCase {
 
     func testQwenReadySaysOnlyHowFastItIsUnlessMemoryIsShort() {
         let ready = CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: big)
-        XCTAssertEqual(ready.map(\.text), ["Recommended for this Mac (M3 Max): Qwen takes under a second per dictation."])
+        XCTAssertEqual(ready.map(\.text), ["Recommended for this Mac (M3 Max): Qwen adds under a second to each dictation."])
         let notes = CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: small)
         XCTAssertEqual(notes.count, 1)
         XCTAssertTrue(notes[0].amber)

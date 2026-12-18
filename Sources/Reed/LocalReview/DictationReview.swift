@@ -23,8 +23,7 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
     private var openChunks: [[Int]: OpenChunk] = [:]
     private var chunks: [ReviewRecord.Chunk] = []
     private(set) var counts = CleanupCounts()
-    private var qwenTotal: Double = 0
-    private var qwenPasses = 0
+    private var qwenSpans: [(start: Date, end: Date)] = []
     private var otherModelPass = false
 
     private struct OpenChunk {
@@ -58,20 +57,30 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
         segments[index] = seg
     }
 
-    /// One segment's cleanup, for Qwen's time per dictation (P21): every
-    /// segment of a press adds up; a model pass that was not all Qwen's
-    /// spoils the press's timing (PR #38 review: overlap recorded one
-    /// sample per segment).
+    /// One cleanup pass, for Qwen's time per dictation (P21): what the
+    /// user waits for. Every pass of a press counts (each segment, the
+    /// re-clean across a pause), but only from the key's release on: an
+    /// overlapped segment cleaned while the user was still talking cost no
+    /// wait (PR #38 review round 3). A pass that called any other model
+    /// spoils the press's timing, even if that call failed.
     func modelPass(_ outcome: LocalCleanup.Outcome) {
-        guard outcome.path == .ai else { return }
         lock.lock(); defer { lock.unlock() }
-        if let ms = outcome.qwenMs { qwenTotal += ms; qwenPasses += 1 } else { otherModelPass = true }
+        switch outcome.modelUse {
+        case .none: break
+        case let .qwen(start, end): qwenSpans.append((start, end))
+        case .other: otherModelPass = true
+        }
     }
 
-    /// Qwen's time for the whole press, nil unless Qwen did all its model work.
-    var qwenMs: Double? {
+    /// Qwen's share of the wait after the key's release, in milliseconds;
+    /// nil unless Qwen did all the press's model work. Qwen work before
+    /// the release cost no wait.
+    func qwenMs(releasedAt: Date) -> Double? {
         lock.lock(); defer { lock.unlock() }
-        return qwenPasses > 0 && !otherModelPass ? qwenTotal : nil
+        guard !qwenSpans.isEmpty, !otherModelPass else { return nil }
+        return qwenSpans.reduce(0) { total, span in
+            total + max(0, span.end.timeIntervalSince(max(span.start, releasedAt))) * 1000
+        }
     }
 
     /// The segment's cleaned text as handed to assembly.

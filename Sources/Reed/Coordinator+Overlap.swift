@@ -176,7 +176,8 @@ extension Coordinator {
         let receipt = injectAndRecord(text)
         let totalSeconds = Date().timeIntervalSince(context.releaseAt)
         let counts = deliverReview(injection: receipt, timings: .init(totalSeconds: totalSeconds, tailSeconds: tailSeconds,
-                                                                     outstandingSeconds: outstandingSeconds), audio: wav)
+                                                                     outstandingSeconds: outstandingSeconds),
+                                   releasedAt: context.releaseAt, audio: wav)
         let line = String(format: "total %.1fs · overlap %d+1 seg · tail %.1fs · outstanding %.1fs",
                           totalSeconds, segments, tailSeconds, outstandingSeconds)
             + " · asr·\(engineLabel)" + (keepWarmTickles > 0 ? " · warm \(keepWarmTickles)" : "")

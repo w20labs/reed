@@ -4,20 +4,20 @@ import os
 /// Which model cleans dictations on the AI tier, chosen in Settings › Cleanup
 /// (P19, decided 2026-12-15). `qwen` = Qwen3.5-4B on the GPU through MLX,
 /// the cleanup model bench's winner (CleanupModelBenchTests: 66/78 vs
-/// Apple's 49/78); `apple` = Foundation Models. Qwen needs about 3 GB of
-/// memory while loaded, so a Mac under 16 GB starts on Apple's model; the
-/// user can switch either way.
+/// Apple's 49/78); `apple` = Foundation Models. Qwen is slower, and how much
+/// depends on the chip, so the default follows `CleanupModelAdvice` (P21);
+/// the user can switch either way.
 enum CleanupModelChoice: String, CaseIterable {
     case qwen = "qwen35-4b"
     case apple
 
     static let key = "reed.cleanupModel"
-    /// The memory a Mac needs for Qwen to be the default.
+    /// The memory a Mac needs for Qwen to be recommended: it holds about 3 GB.
     static let qwenDefaultMemory: UInt64 = 16 << 30
 
     static var current: CleanupModelChoice {
         UserDefaults.standard.string(forKey: key).flatMap(CleanupModelChoice.init(rawValue:))
-            ?? defaultChoice(physicalMemory: ProcessInfo.processInfo.physicalMemory)
+            ?? defaultChoice(ThisMac(chip: .current, memory: ProcessInfo.processInfo.physicalMemory))
     }
 
     /// The one rule for Qwen being in memory (PR #33 review: launch, the
@@ -35,8 +35,8 @@ enum CleanupModelChoice: String, CaseIterable {
         return keepsQwenLoaded(choice: current, tier: LocalCleanup.tier, modelsRun: true)
     }
 
-    static func defaultChoice(physicalMemory: UInt64) -> CleanupModelChoice {
-        physicalMemory >= qwenDefaultMemory ? .qwen : .apple
+    static func defaultChoice(_ mac: ThisMac) -> CleanupModelChoice {
+        CleanupModelAdvice.recommended(mac)
     }
 
     var label: String {
@@ -86,6 +86,8 @@ final class CleanupModelStatus: ObservableObject {
     private var phaseGeneration = 0
     /// The cleanup setting, as last synced.
     @Published private(set) var tier = LocalCleanup.tier
+    /// Qwen's typical cleanup time here (`QwenTimings`), nil until measured.
+    @Published private(set) var qwenMs = QwenTimings.median(UserDefaults.standard.array(forKey: QwenTimings.key) as? [Double] ?? [])
     /// Whether a model may load: `.ai` only, the same rule as
     /// `keepsQwenLoaded`. Under `.off` or `.basic` Qwen never loads, so the
     /// row has no progress to report (PR #36 review: `.basic` showed
@@ -123,6 +125,13 @@ final class CleanupModelStatus: ObservableObject {
         choice = CleanupModelChoice.current
         tier = LocalCleanup.tier
         Self.reconcileModel()
+    }
+
+    /// One measured Qwen cleanup (`MLXCleanup.cleanIfReady`).
+    func recordQwen(ms: Double) {
+        let samples = QwenTimings.adding(ms, to: UserDefaults.standard.array(forKey: QwenTimings.key) as? [Double] ?? [])
+        UserDefaults.standard.set(samples, forKey: QwenTimings.key)
+        qwenMs = QwenTimings.median(samples)
     }
 
     func apply(_ phase: QwenPhase, generation: Int) {

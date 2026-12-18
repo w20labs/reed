@@ -67,10 +67,10 @@ enum CleanupModelUpdate {
         if decision.offer { defaults.set(true, forKey: offerKey) }
     }
 
-    /// Where a fresh install would start on Qwen: macOS 26 and 16 GB.
+    /// Where a fresh install would start on Qwen: macOS 26, a Max or Ultra chip and 16 GB (P21).
     static var qwenWouldBeDefault: Bool {
         guard #available(macOS 26.0, *) else { return false }
-        return CleanupModelChoice.defaultChoice(physicalMemory: ProcessInfo.processInfo.physicalMemory) == .qwen
+        return CleanupModelChoice.defaultChoice(ThisMac(chip: .current, memory: ProcessInfo.processInfo.physicalMemory)) == .qwen
     }
 
     /// The offer is still owed and still makes sense: Apple chosen, Qwen

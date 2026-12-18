@@ -1,9 +1,10 @@
 import SwiftUI
 
 /// Settings › Cleanup › Model (P19, decided 2026-12-15): Apple Intelligence
-/// or Qwen 3.5 (4B). Qwen cleans better but downloads 3.1 GB and holds about
-/// 3 GB of memory, which a smaller Mac may not spare — so the choice is the
-/// user's, and the row always says what the chosen model is doing.
+/// or Qwen 3.5 (4B). Qwen cleans better but is slower — how much depends on
+/// the chip (P21) — and downloads 3.1 GB and holds about 3 GB of memory. The
+/// choice is the user's; the row says which suits this Mac and what the
+/// chosen model is doing.
 struct CleanupModelRow: View {
     @ObservedObject var status = CleanupModelStatus.shared
 
@@ -18,7 +19,7 @@ struct CleanupModelRow: View {
                 .frame(maxWidth: 180)
             }
             ForEach(Self.notes(choice: status.choice, phase: status.phase, cleanupOn: status.cleanupOn,
-                               physicalMemory: ProcessInfo.processInfo.physicalMemory), id: \.text) { note in
+                               mac: .current), id: \.text) { note in
                 noteView(note)
             }
         }
@@ -26,13 +27,13 @@ struct CleanupModelRow: View {
 
     static func subtitle(_ choice: CleanupModelChoice) -> String {
         switch choice {
-        case .apple: return "Built into macOS - nothing to download."
-        case .qwen: return "Better with corrections and false starts. \(gigabytes(MLXCleanup.totalBytes)) download, "
-            + "about 3\u{00A0}GB of memory while in use."
+        case .apple: return "Built into macOS - quick, nothing to download."
+        case .qwen: return "More accurate with corrections and false starts, but slower. "
+            + "\(gigabytes(MLXCleanup.totalBytes)) download, about 3\u{00A0}GB of memory while in use."
         }
     }
 
-    enum NoteAction: Equatable { case retry, remove, download }
+    enum NoteAction: Equatable { case retry, remove, download, useApple }
 
     struct Note: Equatable {
         let text: String
@@ -43,19 +44,16 @@ struct CleanupModelRow: View {
 
     /// Everything the row says below the picker, in order. Pure, so every
     /// state is tested without drawing the view.
-    static func notes(choice: CleanupModelChoice, phase: QwenPhase, cleanupOn: Bool = true,
-                      physicalMemory: UInt64) -> [Note] {
+    static func notes(choice: CleanupModelChoice, phase: QwenPhase, cleanupOn: Bool = true, mac: ThisMac) -> [Note] {
+        guard cleanupOn else {
+            return choice == .apple && phase == .downloaded ? [removeNote] : []
+        }
         switch choice {
         case .apple:
-            if phase == .downloaded {
-                return [Note(text: "Qwen's download (\(gigabytes(MLXCleanup.totalBytes))) is still on this Mac.", action: .remove)]
-            }
-            // P20: where Qwen would be the default, the offer stays here
-            // after What's New is dismissed.
-            guard phase == .absent, cleanupOn, physicalMemory >= CleanupModelChoice.qwenDefaultMemory else { return [] }
-            return [Note(text: "Qwen 3.5 resolves corrections and false starts more often, on this Mac.", action: .download)]
+            var notes = [appleAdvice(phase: phase, mac: mac)]
+            if phase == .downloaded { notes.append(removeNote) }
+            return notes
         case .qwen:
-            guard cleanupOn else { return [] }
             var notes: [Note] = []
             switch phase {
             case let .downloading(received, total):
@@ -70,12 +68,50 @@ struct CleanupModelRow: View {
             case .ready:
                 break
             }
-            if physicalMemory < CleanupModelChoice.qwenDefaultMemory {
-                notes.append(Note(text: "This Mac has \(physicalMemory >> 30)\u{00A0}GB of memory - Qwen may slow other apps down. "
+            if let speed = qwenSpeed(mac) { notes.append(speed) }
+            if mac.memory < CleanupModelChoice.qwenDefaultMemory {
+                notes.append(Note(text: "This Mac has \(mac.memory >> 30)\u{00A0}GB of memory - Qwen may slow other apps down. "
                     + "Apple Intelligence is lighter.", amber: true))
             }
             return notes
         }
+    }
+
+    private static var removeNote: Note {
+        Note(text: "Qwen's download (\(gigabytes(MLXCleanup.totalBytes))) is still on this Mac.", action: .remove)
+    }
+
+    /// With Apple's model chosen: what this Mac would gain or pay with Qwen
+    /// (P21). Where Qwen is recommended the download is offered here, which
+    /// is also where the P20 offer stays after What's New is dismissed.
+    private static func appleAdvice(phase: QwenPhase, mac: ThisMac) -> Note {
+        let here = CleanupModelAdvice.thisMac(mac.chip)
+        if CleanupModelAdvice.recommended(mac) == .qwen {
+            let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { ", \($0) per dictation" } ?? ""
+            return Note(text: "Qwen is recommended for \(here): more accurate\(speed).",
+                        action: phase == .absent ? .download : nil)
+        }
+        let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { "takes \($0) per dictation here" } ?? "can be slow here"
+        return Note(text: "Recommended for \(here). Qwen is more accurate but \(speed).")
+    }
+
+    /// With Qwen chosen: how long it takes here, measured once it has
+    /// cleaned a few dictations, estimated from the chip until then.
+    private static func qwenSpeed(_ mac: ThisMac) -> Note? {
+        let here = CleanupModelAdvice.thisMac(mac.chip)
+        if let ms = mac.qwenMs {
+            let text = "Qwen takes \(CleanupModelAdvice.measured(ms)) per dictation on \(here)."
+            return ms >= CleanupModelAdvice.slowMs
+                ? Note(text: text + " Apple Intelligence is faster.", amber: true, action: .useApple)
+                : Note(text: text)
+        }
+        // Under 16 GB the memory note below says what matters.
+        guard mac.memory >= CleanupModelChoice.qwenDefaultMemory else { return nil }
+        if CleanupModelAdvice.recommended(mac) == .qwen {
+            return CleanupModelAdvice.expectedQwen(mac.chip).map { Note(text: "Recommended for \(here): Qwen takes \($0) per dictation.") }
+        }
+        let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { "takes \($0) per dictation" } ?? "can be slow"
+        return Note(text: "Qwen \(speed) on \(here). Apple Intelligence is faster.", amber: true, action: .useApple)
     }
 
     /// "3.1 GB", the unit held to its number by a no-break space;
@@ -103,6 +139,7 @@ struct CleanupModelRow: View {
                 case .download:
                     Button("Download Qwen (\(Self.gigabytes(MLXCleanup.totalBytes)))") { status.choose(.qwen) }
                         .buttonStyle(SecondaryButtonStyle())
+                case .useApple: Button("Use Apple Intelligence") { status.choose(.apple) }.buttonStyle(SecondaryButtonStyle())
                 case nil: EmptyView()
                 }
             }

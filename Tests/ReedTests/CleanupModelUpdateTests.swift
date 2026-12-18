@@ -117,17 +117,16 @@ final class CleanupModelUpdateTests: XCTestCase {
         CleanupModelUpdate.offerPending = true
         WhatsNew.closed(WhatsNew.qwenOffer(shows: true)!)
         XCTAssertFalse(CleanupModelUpdate.offerPending)
-        let gb16: UInt64 = 16 << 30
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: gb16).first?.action, .download,
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, mac: .max(16 << 30)).first?.action, .download,
                        "Settings › Cleanup keeps the offer")
     }
 
     func testSettingsOffersQwenOnlyWhereItWouldBeTheDefault() {
-        let gb16: UInt64 = 16 << 30, gb8: UInt64 = 8 << 30
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: gb16).map(\.action), [.download])
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, physicalMemory: gb8), [])
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, cleanupOn: false, physicalMemory: gb16), [])
-        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .downloaded, physicalMemory: gb16).map(\.action), [.remove])
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, mac: .max(16 << 30)).map(\.action), [.download])
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, mac: .max(8 << 30)).map(\.action), [nil])
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, mac: .base(16 << 30)).map(\.action), [nil], "P21")
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .absent, cleanupOn: false, mac: .max(16 << 30)), [])
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .downloaded, mac: .max(16 << 30)).map(\.action), [nil, .remove])
     }
 }
 
@@ -197,7 +196,7 @@ final class CleanupModelTierPromiseTests: XCTestCase {
         CleanupModelStatus.shared.sync()
         XCTAssertFalse(CleanupModelStatus.shared.cleanupOn, "no model loads under .basic")
         XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .downloaded, cleanupOn: CleanupModelStatus.shared.cleanupOn,
-                                             physicalMemory: 32 << 30), [], "no endless Getting ready")
+                                             mac: .max(32 << 30)), [], "no endless Getting ready")
         UserDefaults.standard.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
         CleanupModelStatus.shared.sync()
         XCTAssertTrue(CleanupModelStatus.shared.cleanupOn)

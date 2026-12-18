@@ -78,6 +78,9 @@ actor MLXCleanup {
         /// Whether the model should be in memory now (read when acted on).
         var wanted: @Sendable () -> Bool
         var loaded: @Sendable (Bool) -> Void
+        /// Each successful cleanup's time in milliseconds, for the row's
+        /// "about 2.4 s on this Mac" (P21). Must not block the dictation.
+        var timed: @Sendable (Double) -> Void = { _ in }
     }
 
     private let log = Log(category: "cleanup-mlx")
@@ -194,7 +197,9 @@ actor MLXCleanup {
             let text = try await withDeadline(CleanupStats.ceilingDeadline) {
                 try await generator.generate(instructions: instructions, user: user, budget: 2 * chunkChars / 3 + 64)
             }
-            log.info(String(format: "qwen cleanup %.0f ms, %d chars", Date().timeIntervalSince(start) * 1000, chunkChars))
+            let ms = Date().timeIntervalSince(start) * 1000
+            log.info(String(format: "qwen cleanup %.0f ms, %d chars", ms, chunkChars))
+            seams.timed(ms)
             return .text(text)
         } catch is TimeoutError {
             return .failed(String(format: "timeout %.1fs", CleanupStats.ceilingDeadline))

@@ -24,8 +24,12 @@ final class CleanupModelAdviceTests: XCTestCase {
         }
     }
 
+    /// The brand string is read on any Apple-silicon Mac. Its tier may be
+    /// unknown: CI's virtual Mac reports "Apple M1 (Virtual)", and a VM
+    /// gets the fast model like any unrecognised chip.
     func testThisMacsChipIsReadable() {
-        XCTAssertNotEqual(MacChip.current.tier, .unknown, "sysctl brand: \(MacChip.current)")
+        XCTAssertFalse(MacChip.current.name.isEmpty, "sysctl brand: \(MacChip.current)")
+        XCTAssertEqual(MacChip.parse(brand: "Apple M1 (Virtual)"), MacChip(name: "M1 (Virtual)", tier: .unknown))
     }
 
     func testQwenIsRecommendedOnlyOnMaxAndUltraWithTheMemory() {

@@ -19,6 +19,10 @@ extension LocalCleanup {
     /// The recorder segments the current cleanup call belongs to (one; two
     /// for a re-clean across a pause). nil = outside any segment.
     @TaskLocal static var chunkSpan: [Int]?
+    /// Which model served each call of one `applyWithPath`, so a pass is
+    /// timed as Qwen's only when Qwen did all of it (P21, PR #38 review: a
+    /// pass where Apple took over mid-way counted as Qwen).
+    @TaskLocal static var served: ModelLedger?
 
     /// What one model call came back with: text, or the failure class
     /// (timeout / error / empty / unavailable) OF THAT CALL. Concurrent
@@ -98,10 +102,50 @@ extension LocalCleanup {
                let reply = await MLXCleanup.shared.cleanIfReady(
                    instructions: repair ? AICleanup.repairInstructions : AICleanup.instructions,
                    user: AICleanup.wrap(chunk), chunkChars: chunk.count) {
+                served?.note(.qwen)
                 return reply
             }
+            served?.note(.apple)
             return await AICleanup.clean(chunk, repair: repair)
         }
         return .failed("unavailable")
+    }
+}
+
+/// Qwen's time per dictation (P21): what a pass used, and where a press's
+/// timing goes.
+extension LocalCleanup {
+    /// `.qwen`: Qwen was the only model called, over this span. `.other`:
+    /// another model was called too, even if its answer never landed.
+    enum ModelUse: Equatable, Sendable {
+        case none
+        case qwen(start: Date, end: Date)
+        case other
+    }
+
+    /// Where a dictation's Qwen time goes, once per press at delivery. Off
+    /// under XCTest unless a test sets it, so no test writes the app's
+    /// timings.
+    nonisolated(unsafe) static var qwenTimed: @Sendable (Double) -> Void = { ms in
+        guard NSClassFromString("XCTestCase") == nil else { return }
+        Task { @MainActor in CleanupModelStatus.shared.recordQwen(ms: ms) }
+    }
+}
+
+/// The models one cleanup pass called (`LocalCleanup.served`), noted
+/// before each call, so a call that fails still counts (PR #38 review
+/// round 3: a failed Apple fallback left an all-Qwen timing).
+final class ModelLedger: @unchecked Sendable {
+    enum Model { case qwen, apple }
+    private let lock = NSLock()
+    private var models: [Model] = []
+
+    func note(_ model: Model) { lock.withLock { models.append(model) } }
+
+    func use(from start: Date, to end: Date) -> LocalCleanup.ModelUse {
+        lock.withLock {
+            if models.isEmpty { return .none }
+            return models.allSatisfy { $0 == .qwen } ? .qwen(start: start, end: end) : .other
+        }
     }
 }

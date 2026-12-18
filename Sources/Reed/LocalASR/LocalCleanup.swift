@@ -36,6 +36,8 @@ enum LocalCleanup {
         let text: String
         let path: Path
         let reason: String?
+        /// Which models the pass called, whatever the path (P21).
+        var modelUse: ModelUse = .none
     }
 
     static func apply(to text: String) async -> String {
@@ -86,7 +88,13 @@ enum LocalCleanup {
             // repair prompt for confirmed-broken speech — it fixes what the
             // generic prompt leaves untouched, but over-repairs clean prose,
             // so it must never see that.
-            return await aiOutcome(text)
+            // P21: the pass's time, when Qwen served every model call; the
+            // press adds its segments up and records once (`DictationReview`).
+            let ledger = ModelLedger()
+            let start = Date()
+            var outcome = await LocalCleanup.$served.withValue(ledger) { await aiOutcome(text) }
+            outcome.modelUse = ledger.use(from: start, to: Date())
+            return outcome
         }
     }
 

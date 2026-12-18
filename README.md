@@ -38,9 +38,9 @@ Comparing options? See Reed next to [Wispr Flow](https://reed.w20.ai/wispr-flow-
 
 1. [Download Reed](https://reed.w20.ai/download/Reed.dmg) (or take the DMG from [GitHub Releases](https://github.com/w20labs/reed/releases/latest)) and drag it to Applications.
 2. Open it. A short setup asks for the microphone, for Accessibility (so Reed can type at your cursor), and for your shortcut (the default is holding <kbd>⌃</kbd><kbd>⌥</kbd>).
-3. Reed downloads its speech model once (about 632 MB), then you try a first dictation right in the setup window. On macOS 26 with 16 GB of memory or more, setup also downloads the Qwen cleanup model (3.1 GB); you can choose Apple Intelligence instead, there or later in Settings › Cleanup.
+3. Reed downloads its speech model once (about 632 MB), then you try a first dictation right in the setup window. On macOS 26, setup also recommends a cleanup model for your Mac: Qwen (a 3.1 GB download) on a Max or Ultra chip with 16 GB of memory or more, where it adds under a second to each dictation, and Apple Intelligence on other Macs, where Qwen is more accurate but adds a few seconds to each dictation. You can choose either, there or later in Settings › Cleanup, which also shows how much time Qwen actually adds on your Mac.
 
-**Updating from Reed 0.3.5 or earlier:** on its first launch the new version downloads Parakeet Ultra (632 MB) in the background, keeps dictating with the previous model until Ultra is ready, then removes the old one. Your cleanup stays as it was: Apple Intelligence when it is on, the rules otherwise. On macOS 26 with 16 GB of memory or more, What's New offers Qwen with a Download Qwen (3.1 GB) button, and Settings › Cleanup keeps the offer.
+**Updating from Reed 0.3.5 or earlier:** on its first launch the new version downloads Parakeet Ultra (632 MB) in the background, keeps dictating with the previous model until Ultra is ready, then removes the old one. Your cleanup stays as it was: Apple Intelligence when it is on, the rules otherwise. On macOS 26 with a Max or Ultra chip and 16 GB of memory or more, What's New offers Qwen with a Download Qwen (3.1 GB) button, and Settings › Cleanup keeps the offer.
 
 Requires macOS 14 or later on Apple Silicon (M1 or newer). AI cleanup needs macOS 26: Qwen runs on the Mac itself, or Apple Intelligence when it is turned on. Other Macs use the rules-based cleanup automatically. Reed checks for updates itself.
 
@@ -65,8 +65,8 @@ Every model runs on your Mac. None of them sends anything anywhere.
 | Step | Model | Runs on | Size | License |
 |---|---|---|---|---|
 | Speech recognition | [Parakeet Ultra](https://huggingface.co/moondream/parakeet-ultra), a post-trained [NVIDIA Parakeet TDT 0.6B v3](https://huggingface.co/nvidia/parakeet-tdt-0.6b-v3), in FluidInference's [Core ML conversion](https://huggingface.co/FluidInference/parakeet-ultra-coreml) | Neural Engine | 632 MB download | CC-BY-4.0 |
-| Cleanup (default with 16 GB of memory or more) | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), 4-bit [MLX conversion](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit) | GPU, through MLX | 3.1 GB download, about 3 GB of memory while loaded | Apache 2.0 |
-| Cleanup (default under 16 GB) | Apple Foundation Models, part of Apple Intelligence | Built into macOS 26 | None | Apple's terms |
+| Cleanup (default on Max and Ultra chips with 16 GB or more) | [Qwen3.5-4B](https://huggingface.co/Qwen/Qwen3.5-4B), 4-bit [MLX conversion](https://huggingface.co/mlx-community/Qwen3.5-4B-4bit) | GPU, through MLX | 3.1 GB download, about 3 GB of memory while loaded | Apache 2.0 |
+| Cleanup (default on other Macs) | Apple Foundation Models, part of Apple Intelligence | Built into macOS 26 | None | Apple's terms |
 | Noise reduction | [FastEnhancer](https://github.com/aask1357/fastenhancer) Tiny, 16 kHz | CPU, through ONNX Runtime | Included in the app | MIT |
 
 Choose the cleanup model in Settings › Cleanup; switching to Apple Intelligence unloads Qwen and frees its memory. Qwen needs no Apple Intelligence once it is ready. Whichever model cleans, its edits are checked word by word against what you said. Before macOS 26, or when the chosen model cannot run, a rules-based cleanup does the same kind of tidying with no model.

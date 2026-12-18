@@ -28,10 +28,8 @@ struct CleanupModelCard: View {
                 .pickerStyle(.menu)
                 .fixedSize()
             }
-            ForEach(CleanupModelRow.notes(choice: status.choice, phase: status.phase, cleanupOn: status.cleanupOn,
-                                          physicalMemory: ProcessInfo.processInfo.physicalMemory)
-                        // The picker is right above: no download offer here (P20).
-                        .filter { $0.action != .download }, id: \.text) { note in
+            ForEach(Self.notes(CleanupModelRow.notes(choice: status.choice, phase: status.phase, cleanupOn: status.cleanupOn,
+                                                     mac: .current)), id: \.text) { note in
                 noteView(note)
             }
         }
@@ -43,6 +41,13 @@ struct CleanupModelCard: View {
             RoundedRectangle(cornerRadius: 10, style: .continuous)
                 .strokeBorder(Onb.hair, lineWidth: 1)
         }
+    }
+
+    /// The row's notes, minus the Download and Use Apple buttons: the picker
+    /// right above is the way to switch here (P20, P21). The words stay.
+    static func notes(_ notes: [CleanupModelRow.Note]) -> [CleanupModelRow.Note] {
+        notes.map { $0.action == .download || $0.action == .useApple
+            ? CleanupModelRow.Note(text: $0.text, amber: $0.amber, progress: $0.progress) : $0 }
     }
 
     private func noteView(_ note: CleanupModelRow.Note) -> some View {
@@ -61,7 +66,7 @@ struct CleanupModelCard: View {
                 switch note.action {
                 case .retry: Button("Try again") { status.choose(.qwen) }.buttonStyle(.bordered).controlSize(.small)
                 case .remove: Button("Remove") { status.removeDownload() }.buttonStyle(.bordered).controlSize(.small)
-                case .download, nil: EmptyView()
+                case .download, .useApple, nil: EmptyView()
                 }
             }
             if let progress = note.progress {

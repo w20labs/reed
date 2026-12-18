@@ -23,6 +23,8 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
     private var openChunks: [[Int]: OpenChunk] = [:]
     private var chunks: [ReviewRecord.Chunk] = []
     private(set) var counts = CleanupCounts()
+    private var qwenSpans: [(start: Date, end: Date)] = []
+    private var otherModelPass = false
 
     private struct OpenChunk {
         var input: String
@@ -53,6 +55,43 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
         seg.pcmStart = pcmRange?.lowerBound
         seg.pcmEnd = pcmRange?.upperBound
         segments[index] = seg
+    }
+
+    /// One cleanup pass, for Qwen's time per dictation (P21): what the
+    /// user waits for. Every pass of a press counts (each segment, the
+    /// re-clean across a pause), but only from the key's release on: an
+    /// overlapped segment cleaned while the user was still talking cost no
+    /// wait (PR #38 review round 3). A pass that called any other model
+    /// spoils the press's timing, even if that call failed.
+    func modelPass(_ outcome: LocalCleanup.Outcome) {
+        lock.lock(); defer { lock.unlock() }
+        switch outcome.modelUse {
+        case .none: break
+        case let .qwen(start, end): qwenSpans.append((start, end))
+        case .other: otherModelPass = true
+        }
+    }
+
+    /// Qwen's share of the wait after the key's release, in milliseconds;
+    /// nil unless Qwen did all the press's model work. Qwen work before
+    /// the release cost no wait.
+    func qwenMs(releasedAt: Date) -> Double? {
+        lock.lock(); defer { lock.unlock() }
+        guard !qwenSpans.isEmpty, !otherModelPass else { return nil }
+        // Clipped to the release, then merged: passes that ran at the same
+        // time (a head still finishing while the tail runs) are one wait,
+        // not two (PR #38 review round 4).
+        let clipped = qwenSpans.map { (start: max($0.start, releasedAt), end: $0.end) }
+            .filter { $0.end > $0.start }
+            .sorted { $0.start < $1.start }
+        var total: TimeInterval = 0
+        var covered: Date?
+        for span in clipped {
+            let from = max(span.start, covered ?? span.start)
+            if span.end > from { total += span.end.timeIntervalSince(from) }
+            covered = max(covered ?? span.end, span.end)
+        }
+        return total * 1000
     }
 
     /// The segment's cleaned text as handed to assembly.

@@ -50,6 +50,7 @@ extension Coordinator {
             }
         }
         collector?.cleanupOutcome(segment: index, path: outcome.path.rawValue, reason: outcome.reason)
+        collector?.modelPass(outcome)
         collector?.delivered(segment: index, text: outcome.text)
         if let collector, !collector.sawChunks(for: index) {
             collector.notAttempted(segment: index, text: outcome.text, reason: Self.notAttemptedReason(outcome))
@@ -73,7 +74,10 @@ extension Coordinator {
     /// reached the destination, and where. `audio` is the recording (the
     /// full WAV the pipeline ran on), kept beside the copy — only while the
     /// key is set, like every other content.
-    func deliverReview(injection: TextInjector.Receipt, timings: ReviewRecord.Timings, audio: Data? = nil) -> CleanupCounts? {
+    /// `releasedAt`: when the key came up. Qwen's time is the wait it added
+    /// after that (P21); required, so no delivery path can leave it out.
+    func deliverReview(injection: TextInjector.Receipt, timings: ReviewRecord.Timings, releasedAt: Date,
+                       audio: Data? = nil) -> CleanupCounts? {
         guard let review else { return nil }
         let delivery = DictationReview.Delivery(
             injection: .init(text: injection.text, target: injection.target, method: injection.method),
@@ -87,6 +91,7 @@ extension Coordinator {
                 SeamRules.flag: FeatureFlags.shared.isEnabled(SeamRules.flag, default: SeamRules.flagDefault)
             ])
         let record = review.finish(delivery)
+        if let ms = review.qwenMs(releasedAt: releasedAt) { LocalCleanup.qwenTimed(ms) }
         if review.keepsContent { LocalReviewStore.save(record, audio: audio) }
         return record.counts
     }

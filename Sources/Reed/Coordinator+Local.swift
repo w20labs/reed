@@ -111,7 +111,7 @@ extension Coordinator {
             let totalSeconds = Date().timeIntervalSince(context.releaseAt)
             let timings = ReviewRecord.Timings(totalSeconds: totalSeconds, loadSeconds: loadSeconds, denoiseSeconds: denoiseSeconds,
                                                asrSeconds: asrSeconds, cleanupSeconds: cleanSeconds)
-            let counts = deliverReview(injection: receipt, timings: timings, audio: wav)
+            let counts = deliverReview(injection: receipt, timings: timings, releasedAt: context.releaseAt, audio: wav)
             let line = DebugTimings.line(
                 total: totalSeconds, load: loadSeconds, denoise: denoiseSeconds, asr: asrSeconds,
                 clean: cleanSeconds, tier: cleanupLabel, engine: engineLabel, warm: keepWarmTickles)

@@ -183,7 +183,7 @@ struct CleanupStep: View {
     @ViewBuilder
     private var footnote: some View {
         if #available(macOS 26.0, *), model.choice == .qwen {
-            Text("Qwen runs on this Mac, so Apple Intelligence isn't needed. You can switch models any time in Settings \u{203A} Cleanup.")
+            Text("Qwen runs on this Mac, so Apple Intelligence isn't needed.")
                 .font(ReedFont.ui(12.5))
                 .foregroundStyle(Onb.slate)
                 .fixedSize(horizontal: false, vertical: true)

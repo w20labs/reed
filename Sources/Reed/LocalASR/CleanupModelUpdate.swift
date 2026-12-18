@@ -51,7 +51,7 @@ enum CleanupModelUpdate {
     /// Runs from `ReedApp.init`, before anything reads the choice
     /// (`CleanupModelStatus`, the launch reconcile that would fetch Qwen).
     static func runOnce(defaults: UserDefaults = .standard, qwenEligible: Bool = qwenWouldBeDefault,
-                        qwenOnDisk: Bool = MLXCleanup.isDownloaded) {
+                        oldDefault: CleanupModelChoice = Self.default040) {
         let stored = defaults.string(forKey: CleanupModelChoice.key).flatMap(CleanupModelChoice.init(rawValue:))
         let tier = LocalCleanupTier(rawValue: defaults.string(forKey: LocalCleanup.tierKey) ?? "") ?? .basic
         let earlier = defaults.object(forKey: LocalCleanup.tierKey) != nil
@@ -60,7 +60,7 @@ enum CleanupModelUpdate {
                               onboarded: defaults.bool(forKey: OnboardingState.completedKey),
                               stored: stored, cleanupOn: tier == .ai)
         if let pin = pinned(stored: stored, onboarded: install.onboarded, alreadyChecked: install.alreadyChecked,
-                            qwenOnDisk: qwenOnDisk) {
+                            had040Default: oldDefault) {
             defaults.set(pin.rawValue, forKey: CleanupModelChoice.key)
             ulog.info("set-up install keeps its cleanup model: \(pin.rawValue)")
         }
@@ -74,13 +74,21 @@ enum CleanupModelUpdate {
     }
 
     /// An install that finished setup in a version with the model picker
-    /// (0.4.0: P20 already checked) but never saved a choice was on the
-    /// default of its day. Qwen on disk means that was Qwen; P21 must not
-    /// move it. Without the download it is left to today's default.
+    /// (0.4.0: P20 already checked) but never saved a choice was on that
+    /// version's default, which P21 must not move: Qwen on macOS 26 with
+    /// 16 GB, whether or not its download finished (PR #38 review: a
+    /// download interrupted in 0.4.0's setup moved to Apple). Since P21,
+    /// finishing setup saves the choice, so this meets only 0.4.0 installs.
     static func pinned(stored: CleanupModelChoice?, onboarded: Bool, alreadyChecked: Bool,
-                       qwenOnDisk: Bool) -> CleanupModelChoice? {
-        guard stored == nil, onboarded, alreadyChecked, qwenOnDisk else { return nil }
-        return .qwen
+                       had040Default: CleanupModelChoice) -> CleanupModelChoice? {
+        guard stored == nil, onboarded, alreadyChecked else { return nil }
+        return had040Default
+    }
+
+    /// 0.4.0's default (P19): Qwen on macOS 26 with 16 GB, Apple otherwise.
+    static var default040: CleanupModelChoice {
+        guard #available(macOS 26.0, *) else { return .apple }
+        return ProcessInfo.processInfo.physicalMemory >= CleanupModelChoice.qwenDefaultMemory ? .qwen : .apple
     }
 
     /// Where a fresh install would start on Qwen: macOS 26, a Max or Ultra chip and 16 GB (P21).

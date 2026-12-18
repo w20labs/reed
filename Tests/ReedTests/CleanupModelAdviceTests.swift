@@ -17,7 +17,8 @@ final class CleanupModelAdviceTests: XCTestCase {
 
     /// PR #38 review: names that merely contain Max or Ultra read as them.
     func testOnlyAnExactChipNameEarnsATier() {
-        for brand in ["Apple Magic Max", "Apple M Max", "Apple M4 Max Pro", "Apple M4 Ultra Engineering Sample", "Apple Mx Ultra"] {
+        for brand in ["Apple Magic Max", "Apple M Max", "Apple M4 Max Pro", "Apple M4 Ultra Engineering Sample", "Apple Mx Ultra",
+                      "Apple M+4 Max", "Apple M-4 Ultra", "Apple M４ Max"] {
             XCTAssertEqual(MacChip.parse(brand: brand).tier, .unknown, brand)
             XCTAssertEqual(CleanupModelAdvice.recommended(ThisMac(chip: .parse(brand: brand), memory: 64 << 30)), .apple, brand)
         }
@@ -116,28 +117,32 @@ final class CleanupModelAdviceTests: XCTestCase {
         XCTAssertEqual(CleanupModelStatus().qwenMs, 2000, "a new launch reads the stored timings")
     }
 
-    /// PR #38 review: each model call was timed, so one long dictation
-    /// filled the sample. Drives the production cleanup path.
-    func testOneDictationIsOneTiming() async throws {
-        guard #available(macOS 26.0, *), AICleanup.isAvailable else { throw XCTSkip("needs Apple Intelligence for the model path") }
-        let timed = Timings()
-        let before = LocalCleanup.qwenTimed
+    /// Round 2: a pass is Qwen's only when Qwen served every model call.
+    func testAPassIsTimedOnlyWhenQwenServedEveryCall() async throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("the model tier needs macOS 26") }
         let tierBefore = UserDefaults.standard.string(forKey: LocalCleanup.tierKey)
         LocalCleanup.qwenServesOverrideForTests = true
-        LocalCleanup.qwenTimed = { timed.add($0) }
         UserDefaults.standard.set(LocalCleanupTier.ai.rawValue, forKey: LocalCleanup.tierKey)
         defer {
-            LocalCleanup.qwenTimed = before
+            LocalCleanup.modelCallOverrideForTests = nil
             LocalCleanup.qwenServesOverrideForTests = nil
             UserDefaults.standard.set(tierBefore, forKey: LocalCleanup.tierKey)
         }
-        let text = "so um the meeting is at noon. i mean we can move it.\nuh send the notes to bob, no, to alice.\nand um ship it friday."
-        let outcome = await LocalCleanup.applyWithPath(to: text)
-        XCTAssertEqual(outcome.path, .ai)
-        XCTAssertEqual(timed.values.count, 1, "three paragraphs, one dictation")
-        LocalCleanup.qwenServesOverrideForTests = false
-        _ = await LocalCleanup.applyWithPath(to: text)
-        XCTAssertEqual(timed.values.count, 1, "Apple's model is not timed as Qwen")
+        let text = "so um the meeting is at noon.\nuh send the notes to alice.\nand um ship it friday."
+        LocalCleanup.modelCallOverrideForTests = { chunk, _ in LocalCleanup.served?.note(.qwen); return .text(chunk) }
+        let allQwen = await LocalCleanup.applyWithPath(to: text)
+        XCTAssertEqual(allQwen.path, .ai)
+        XCTAssertNotNil(allQwen.qwenMs)
+        let calls = Timings()
+        LocalCleanup.modelCallOverrideForTests = { chunk, _ in
+            calls.add(0)
+            LocalCleanup.served?.note(calls.values.count == 2 ? .apple : .qwen)    // Apple takes the second
+            return .text(chunk)
+        }
+        let mixed = await LocalCleanup.applyWithPath(to: text)
+        XCTAssertGreaterThan(calls.values.count, 1, "the probe needs more than one call")
+        XCTAssertEqual(mixed.path, .ai)
+        XCTAssertNil(mixed.qwenMs, "Apple's work is not Qwen's time")
     }
 
     final class Timings: @unchecked Sendable {
@@ -171,12 +176,12 @@ final class CleanupModelAdviceTests: XCTestCase {
 
     // MARK: no one is moved
 
-    func testASetUpInstallOnQwenWithNoSavedChoiceStaysOnQwen() {
-        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, qwenOnDisk: true), .qwen)
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, qwenOnDisk: false))
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: .apple, onboarded: true, alreadyChecked: true, qwenOnDisk: true))
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: false, alreadyChecked: true, qwenOnDisk: true), "setup will pin")
-        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: false, qwenOnDisk: true),
+    func testASetUpInstallWithNoSavedChoiceKeeps040sDefault() {
+        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, had040Default: .qwen), .qwen)
+        XCTAssertEqual(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: true, had040Default: .apple), .apple)
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: .apple, onboarded: true, alreadyChecked: true, had040Default: .qwen))
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: false, alreadyChecked: true, had040Default: .qwen), "setup will pin")
+        XCTAssertNil(CleanupModelUpdate.pinned(stored: nil, onboarded: true, alreadyChecked: false, had040Default: .qwen),
                      "an update from 0.3.5 is P20's to decide")
     }
 

@@ -19,6 +19,10 @@ extension LocalCleanup {
     /// The recorder segments the current cleanup call belongs to (one; two
     /// for a re-clean across a pause). nil = outside any segment.
     @TaskLocal static var chunkSpan: [Int]?
+    /// Which model served each call of one `applyWithPath`, so a pass is
+    /// timed as Qwen's only when Qwen did all of it (P21, PR #38 review: a
+    /// pass where Apple took over mid-way counted as Qwen).
+    @TaskLocal static var served: ModelLedger?
 
     /// What one model call came back with: text, or the failure class
     /// (timeout / error / empty / unavailable) OF THAT CALL. Concurrent
@@ -98,10 +102,24 @@ extension LocalCleanup {
                let reply = await MLXCleanup.shared.cleanIfReady(
                    instructions: repair ? AICleanup.repairInstructions : AICleanup.instructions,
                    user: AICleanup.wrap(chunk), chunkChars: chunk.count) {
+                served?.note(.qwen)
                 return reply
             }
+            served?.note(.apple)
             return await AICleanup.clean(chunk, repair: repair)
         }
         return .failed("unavailable")
     }
+}
+
+/// The models that served one cleanup pass's calls (`LocalCleanup.served`).
+final class ModelLedger: @unchecked Sendable {
+    enum Model { case qwen, apple }
+    private let lock = NSLock()
+    private var models: [Model] = []
+
+    func note(_ model: Model) { lock.withLock { models.append(model) } }
+
+    /// Qwen served at least one call and nothing else served any.
+    var qwenOnly: Bool { lock.withLock { !models.isEmpty && models.allSatisfy { $0 == .qwen } } }
 }

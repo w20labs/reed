@@ -17,7 +17,7 @@ struct MacChip: Equatable {
     static func parse(brand: String) -> MacChip {
         let words = brand.split(separator: " ").map(String.init)
         guard words.count >= 2, words[0] == "Apple", words[1].count > 1, words[1].first == "M",
-              words[1].dropFirst().allSatisfy(\.isASCII), Int(words[1].dropFirst()) != nil else {
+              words[1].dropFirst().allSatisfy({ ("0"..."9").contains($0) }) else {
             return MacChip(name: "", tier: .unknown)
         }
         let name = words.dropFirst().joined(separator: " ")

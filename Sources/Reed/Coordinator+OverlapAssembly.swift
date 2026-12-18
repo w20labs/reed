@@ -98,7 +98,10 @@ extension Coordinator {
         guard let last = headSentences.last, let first = nextSentences.first else {
             return [head, next].filter { !$0.isEmpty }.joined(separator: " ")
         }
-        let joined = await LocalCleanup.apply(to: last + " " + first)
+        let outcome = await LocalCleanup.applyWithPath(to: last + " " + first)
+        // Part of the press's model work: it counts toward Qwen's time (P21).
+        (LocalCleanup.observer as? DictationReview)?.modelPass(outcome)
+        let joined = outcome.text
         return (headSentences.dropLast() + [joined] + nextSentences.dropFirst()).joined(separator: " ")
     }
 

@@ -23,6 +23,9 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
     private var openChunks: [[Int]: OpenChunk] = [:]
     private var chunks: [ReviewRecord.Chunk] = []
     private(set) var counts = CleanupCounts()
+    private var qwenTotal: Double = 0
+    private var qwenPasses = 0
+    private var otherModelPass = false
 
     private struct OpenChunk {
         var input: String
@@ -53,6 +56,22 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
         seg.pcmStart = pcmRange?.lowerBound
         seg.pcmEnd = pcmRange?.upperBound
         segments[index] = seg
+    }
+
+    /// One segment's cleanup, for Qwen's time per dictation (P21): every
+    /// segment of a press adds up; a model pass that was not all Qwen's
+    /// spoils the press's timing (PR #38 review: overlap recorded one
+    /// sample per segment).
+    func modelPass(_ outcome: LocalCleanup.Outcome) {
+        guard outcome.path == .ai else { return }
+        lock.lock(); defer { lock.unlock() }
+        if let ms = outcome.qwenMs { qwenTotal += ms; qwenPasses += 1 } else { otherModelPass = true }
+    }
+
+    /// Qwen's time for the whole press, nil unless Qwen did all its model work.
+    var qwenMs: Double? {
+        lock.lock(); defer { lock.unlock() }
+        return qwenPasses > 0 && !otherModelPass ? qwenTotal : nil
     }
 
     /// The segment's cleaned text as handed to assembly.

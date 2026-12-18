@@ -61,6 +61,56 @@ final class LocalReviewPipelineTests: XCTestCase {
         XCTAssertNil(coordinator.review)
     }
 
+    /// P21, PR #38 review round 2: an overlapped press cleans each segment
+    /// on its own; Qwen's time is recorded once per press, at delivery, and
+    /// only when Qwen did every segment's model work.
+    func testAnOverlappedPressRecordsOneQwenTiming() async throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("the model tier needs macOS 26") }
+        let timed = CleanupModelAdviceTests.Timings()
+        let before = LocalCleanup.qwenTimed
+        LocalCleanup.qwenTimed = { timed.add($0) }
+        LocalCleanup.qwenServesOverrideForTests = true
+        LocalCleanup.setTier(.ai)
+        let apple = CleanupModelAdviceTests.Timings()
+        LocalCleanup.modelCallOverrideForTests = { chunk, _ in
+            LocalCleanup.served?.note(apple.values.isEmpty ? .qwen : .apple)
+            return .text(chunk)
+        }
+        defer {
+            LocalCleanup.qwenTimed = before
+            LocalCleanup.qwenServesOverrideForTests = nil
+            LocalCleanup.modelCallOverrideForTests = nil
+        }
+        Coordinator.transcribeOverride = { _ in "so um send the notes to alice" }
+        for spoiled in [false, true] {
+            if spoiled { apple.add(0) }                                   // Apple serves this press
+            coordinator.beginReview()
+            let collector = try XCTUnwrap(coordinator.review)
+            for (index, boundary) in [(0, ReviewRecord.Boundary.pause), (1, .pause), (2, .tail)] {
+                _ = await coordinator.cleanSegment(wav: wav, rmsDB: -20, index: index, boundary: boundary, into: collector)
+            }
+            _ = coordinator.deliverReview(injection: receipt, timings: .init(totalSeconds: 0.5))
+            coordinator.endReview()
+        }
+        XCTAssertEqual(timed.values.count, 1, "three segments, one press, one timing; the Apple press none")
+    }
+
+    /// The re-clean across a pause is part of the press's model work too.
+    func testTheReCleanAcrossAPauseCountsTowardThePress() async throws {
+        guard #available(macOS 26.0, *) else { throw XCTSkip("the model tier needs macOS 26") }
+        LocalCleanup.qwenServesOverrideForTests = true
+        LocalCleanup.setTier(.ai)
+        LocalCleanup.modelCallOverrideForTests = { chunk, _ in LocalCleanup.served?.note(.apple); return .text(chunk) }
+        defer { LocalCleanup.qwenServesOverrideForTests = nil; LocalCleanup.modelCallOverrideForTests = nil }
+        let collector = DictationReview(keepsContent: false)
+        collector.modelPass(LocalCleanup.Outcome(text: "x", path: .ai, reason: nil, qwenMs: 400))
+        XCTAssertEqual(collector.qwenMs, 400)
+        _ = await LocalCleanup.$observer.withValue(collector) {
+            await Coordinator.recleanAcrossPause("send it to bob, no", "to alice.")
+        }
+        XCTAssertNil(collector.qwenMs, "Apple re-cleaned the seam: not all Qwen's")
+    }
+
     /// The recording rides delivery to the store only while content is kept.
     func testDeliveryPassesTheRecordingAlongWithTheReceipt() {
         coordinator.beginReview()

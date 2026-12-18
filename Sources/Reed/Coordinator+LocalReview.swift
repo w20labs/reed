@@ -50,6 +50,7 @@ extension Coordinator {
             }
         }
         collector?.cleanupOutcome(segment: index, path: outcome.path.rawValue, reason: outcome.reason)
+        collector?.modelPass(outcome)
         collector?.delivered(segment: index, text: outcome.text)
         if let collector, !collector.sawChunks(for: index) {
             collector.notAttempted(segment: index, text: outcome.text, reason: Self.notAttemptedReason(outcome))
@@ -87,6 +88,7 @@ extension Coordinator {
                 SeamRules.flag: FeatureFlags.shared.isEnabled(SeamRules.flag, default: SeamRules.flagDefault)
             ])
         let record = review.finish(delivery)
+        if let ms = review.qwenMs { LocalCleanup.qwenTimed(ms) }
         if review.keepsContent { LocalReviewStore.save(record, audio: audio) }
         return record.counts
     }

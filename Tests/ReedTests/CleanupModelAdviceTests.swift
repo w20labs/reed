@@ -64,6 +64,16 @@ final class CleanupModelAdviceTests: XCTestCase {
         XCTAssertFalse(quick[0].amber)
     }
 
+    /// Round 4: no "about 0.0 s" when every segment was cleaned mid-speech.
+    func testANearZeroWaitReadsAsNone() {
+        XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .base(16 << 30, qwenMs: 0)).map(\.text),
+                       ["Qwen typically adds no noticeable wait on this Mac (M2)."])
+        XCTAssertEqual(CleanupModelRow.notes(choice: .apple, phase: .downloaded, mac: .base(16 << 30, qwenMs: 40)).first?.text,
+                       "Qwen added no noticeable wait on this Mac (M2): more accurate, and quick enough here.")
+        XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .base(16 << 30, qwenMs: 100)).map(\.text),
+                       ["Qwen adds about 0.1\u{00A0}s to each dictation on this Mac (M2)."])
+    }
+
     func testTheSlowLineIsDrawnAtOneAndAHalfSeconds() {
         XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .max(32 << 30, qwenMs: 1499)).map(\.action), [nil])
         XCTAssertEqual(CleanupModelRow.notes(choice: .qwen, phase: .ready, mac: .max(32 << 30, qwenMs: 1500)).map(\.action), [.useApple])
@@ -193,6 +203,10 @@ final class CleanupModelAdviceTests: XCTestCase {
         _ = try MLXCleanup.filesToFetch(MLXCleanup.files, in: dir)        // what the download does first
         XCTAssertEqual(try FileManager.default.contentsOfDirectory(atPath: dir.path), [], "no file has landed yet")
         XCTAssertTrue(CleanupModelUpdate.qwenStarted(in: dir), "an empty folder still means 0.4.0 started Qwen")
+        let file = FileManager.default.temporaryDirectory.appending(path: "qwen-file-\(UUID())")
+        defer { try? FileManager.default.removeItem(at: file) }
+        try Data().write(to: file)
+        XCTAssertFalse(CleanupModelUpdate.qwenStarted(in: file), "round 4: a stray file is not a download")
     }
 
     func testFinishingSetupSavesTheChoiceItShowed() throws {

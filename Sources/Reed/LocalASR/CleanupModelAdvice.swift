@@ -90,6 +90,10 @@ enum CleanupModelAdvice {
         }
     }
 
+    /// Below this a measured wait reads as none (review round 4: "about
+    /// 0.0 s" when every segment was cleaned while the user talked).
+    static let noticeableMs: Double = 100
+
     /// "about 2.4 s", from a measured median.
     static func measured(_ ms: Double) -> String {
         String(format: "about %.1f\u{00A0}s", ms / 1000)

@@ -78,9 +78,20 @@ final class DictationReview: CleanupObserver, @unchecked Sendable {
     func qwenMs(releasedAt: Date) -> Double? {
         lock.lock(); defer { lock.unlock() }
         guard !qwenSpans.isEmpty, !otherModelPass else { return nil }
-        return qwenSpans.reduce(0) { total, span in
-            total + max(0, span.end.timeIntervalSince(max(span.start, releasedAt))) * 1000
+        // Clipped to the release, then merged: passes that ran at the same
+        // time (a head still finishing while the tail runs) are one wait,
+        // not two (PR #38 review round 4).
+        let clipped = qwenSpans.map { (start: max($0.start, releasedAt), end: $0.end) }
+            .filter { $0.end > $0.start }
+            .sorted { $0.start < $1.start }
+        var total: TimeInterval = 0
+        var covered: Date?
+        for span in clipped {
+            let from = max(span.start, covered ?? span.start)
+            if span.end > from { total += span.end.timeIntervalSince(from) }
+            covered = max(covered ?? span.end, span.end)
         }
+        return total * 1000
     }
 
     /// The segment's cleaned text as handed to assembly.

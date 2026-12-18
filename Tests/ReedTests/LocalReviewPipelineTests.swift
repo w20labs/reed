@@ -127,6 +127,17 @@ final class LocalReviewPipelineTests: XCTestCase {
         XCTAssertEqual(try XCTUnwrap(collector.qwenMs(releasedAt: t0 + 5)), 0, accuracy: 0.01, "all done before the release")
     }
 
+    /// Round 4: a head still finishing while the tail runs is one wait,
+    /// not two.
+    func testOverlappingQwenPassesAreOneWait() throws {
+        let collector = DictationReview(keepsContent: false)
+        let release = Date()
+        collector.modelPass(.init(text: "", path: .ai, reason: nil, modelUse: .qwen(start: release - 1, end: release + 0.8)))
+        collector.modelPass(.init(text: "", path: .ai, reason: nil, modelUse: .qwen(start: release + 0.05, end: release + 0.92)))
+        collector.modelPass(.init(text: "", path: .ai, reason: nil, modelUse: .qwen(start: release + 1.0, end: release + 1.1)))
+        XCTAssertEqual(try XCTUnwrap(collector.qwenMs(releasedAt: release)), 920 + 100, accuracy: 1)
+    }
+
     /// Round 3: a failed Apple call still spoils an all-Qwen press, even
     /// though its pass fell back to the rules.
     func testAFailedAppleCallStillSpoilsTheQwenTiming() async throws {

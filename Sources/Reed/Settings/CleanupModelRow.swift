@@ -89,10 +89,11 @@ struct CleanupModelRow: View {
         let here = CleanupModelAdvice.thisMac(mac.chip)
         if let ms = mac.qwenMs {
             let took = CleanupModelAdvice.measured(ms)
+            let added = ms < CleanupModelAdvice.noticeableMs ? "Qwen added no noticeable wait" : "Qwen added \(took) to each dictation"
             return CleanupModelAdvice.advisesQwen(mac)
-                ? Note(text: "Qwen added \(took) to each dictation on \(here): more accurate, and quick enough here.",
+                ? Note(text: "\(added) on \(here): more accurate, and quick enough here.",
                        action: phase == .absent ? .download : nil)
-                : Note(text: "Recommended for \(here). Qwen added \(took) to each dictation here.")
+                : Note(text: "Recommended for \(here). \(added) here.")
         }
         if CleanupModelAdvice.advisesQwen(mac) {
             let speed = CleanupModelAdvice.expectedQwen(mac.chip).map { ", adding \($0) to each dictation" } ?? ""
@@ -111,7 +112,9 @@ struct CleanupModelRow: View {
         guard mac.memory >= CleanupModelChoice.qwenDefaultMemory else { return nil }
         let here = CleanupModelAdvice.thisMac(mac.chip)
         if let ms = mac.qwenMs {
-            let text = "Qwen adds \(CleanupModelAdvice.measured(ms)) to each dictation on \(here)."
+            let text = ms < CleanupModelAdvice.noticeableMs
+                ? "Qwen typically adds no noticeable wait on \(here)."
+                : "Qwen adds \(CleanupModelAdvice.measured(ms)) to each dictation on \(here)."
             return CleanupModelAdvice.advisesQwen(mac)
                 ? Note(text: text)
                 : Note(text: text + " Apple Intelligence is faster.", amber: true, action: .useApple)

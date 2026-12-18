@@ -92,9 +92,12 @@ enum CleanupModelUpdate {
     /// Whether Qwen's download was ever started here: the download creates
     /// the folder before its first file (`filesToFetch`) and moves each file
     /// in only once complete, so an early interruption leaves it empty but
-    /// present. Remove deletes it, but is offered only with Apple saved.
+    /// present. Only a folder counts (review round 4: a stray file at the
+    /// path is not a download). Remove deletes it, but is offered only with
+    /// Apple saved.
     static func qwenStarted(in directory: URL = MLXCleanup.directory) -> Bool {
-        FileManager.default.fileExists(atPath: directory.path)
+        var isDirectory: ObjCBool = false
+        return FileManager.default.fileExists(atPath: directory.path, isDirectory: &isDirectory) && isDirectory.boolValue
     }
 
     /// Where a fresh install would start on Qwen: macOS 26, a Max or Ultra chip and 16 GB (P21).
